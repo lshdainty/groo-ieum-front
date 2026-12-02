@@ -1461,6 +1461,89 @@ const cases = [
       return p;
     },
   },
+  // 맞음은 설명 자리에 글로 — 테두리 · 글자를 초록으로 바꾸지 않는다(groo-design field.md "맞음을 알릴 때"). 오류가 있으면 오류가 그 자리를 대신한다
+  {
+    name: "비밀번호 바꾸기 — 확인이 새 비밀번호와 같으면 확인 칸 설명 자리에 \"일치합니다\"(aria-describedby · 설명 색 · 테두리 그대로), 다르면 오류로 바뀐다",
+    async run() {
+      const { ctx, page, errors } = await open("password-change", { width: 1440 });
+      const HINT = "비밀번호가 일치합니다.";
+      const MISMATCH = "비밀번호가 일치하지 않습니다.";
+      const next = page.getByLabel("새 비밀번호", { exact: true });
+      const confirm = page.getByLabel("새 비밀번호 확인", { exact: true });
+      await confirm.waitFor();
+      const read = () =>
+        confirm.evaluate((el, hint) => {
+          const ids = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+          const described = ids.map((id) => document.getElementById(id)?.textContent?.trim() ?? "");
+          const field = el.closest("[data-slot=field]");
+          const hintEl = [...field.querySelectorAll("[data-slot=field-footer] *")].find((n) => n.children.length === 0 && n.textContent.trim() === hint);
+          const probe = document.createElement("div");
+          document.body.append(probe);
+          const colorOf = (v) => {
+            probe.style.color = `var(${v})`;
+            return getComputedStyle(probe).color;
+          };
+          const subtle = colorOf("--color-fg-neutral-subtle");
+          const positive = colorOf("--color-fg-positive");
+          probe.remove();
+          const root = el.closest("[data-slot=text-input]");
+          const nextInput = field.parentElement.querySelector("[data-new-password] input");
+          return {
+            invalid: el.getAttribute("aria-invalid"),
+            described,
+            hintColor: hintEl ? getComputedStyle(hintEl).color : null,
+            subtle,
+            positive,
+            border: getComputedStyle(root, "::after").borderTopColor,
+            rootInvalid: root.hasAttribute("data-invalid"),
+            textColor: getComputedStyle(el).color,
+            nextTextColor: nextInput ? getComputedStyle(nextInput).color : null,
+          };
+        }, HINT);
+      const p = [...errors];
+
+      await next.fill("next-pw-12!");
+      await confirm.fill("next-pw-1");
+      const typing = await read();
+      if (typing.described.includes(HINT)) p.push("앞부분만 친 값에 \"일치합니다\" 가 보인다");
+
+      await confirm.fill("next-pw-12!");
+      const typed = await read();
+      if (!typed.described.includes(HINT)) p.push(`같은 값을 쳤는데 aria-describedby 가 "${HINT}" 를 가리키지 않는다(${JSON.stringify(typed.described)})`);
+      // 칸을 떠나도 그대로, 테두리는 기본(포커스가 없으면 투명 2px) · 글자 색 기본
+      await confirm.press("Tab");
+      await page.waitForTimeout(400);
+      const m = await read();
+      if (!m.described.includes(HINT)) p.push("칸을 떠난 뒤 \"일치합니다\" 가 사라졌다");
+      if (m.invalid === "true" || m.rootInvalid) p.push("일치하는데 확인 칸이 오류다");
+      if (m.hintColor !== m.subtle) p.push(`안내 글 색 ${m.hintColor} — 설명 색 fg-neutral-subtle(${m.subtle}) 이어야${m.hintColor === m.positive ? "(초록)" : ""}`);
+      if (m.border !== "rgba(0, 0, 0, 0)") p.push(`일치할 때 칸 테두리(::after) ${m.border} — 기본(투명) 이어야`);
+      if (m.nextTextColor && m.textColor !== m.nextTextColor) p.push(`확인 칸 글자 색 ${m.textColor} — 새 비밀번호 칸(${m.nextTextColor})과 같아야`);
+      const outside = await confirm.evaluate((el, text) => {
+        const field = el.closest("[data-slot=field]");
+        return [...document.querySelectorAll("p, span, div")].filter((n) => n.children.length === 0 && n.textContent.trim() === text && !field?.contains(n)).length;
+      }, HINT);
+      if (outside) p.push(`"${HINT}" 가 확인 칸 Field 밖에 ${outside} 번 그려진다`);
+
+      // 새 비밀번호를 바꿔 어긋나면 안내가 걷히고, [저장] 하면 오류가 설명 자리를 대신한다
+      await next.fill("next-pw-99!");
+      const changed = await read();
+      if (changed.described.includes(HINT)) p.push("새 비밀번호를 바꿔 어긋났는데 \"일치합니다\" 가 남았다");
+      await page.getByRole("button", { name: "저장", exact: true }).click();
+      const bad = await read();
+      if (bad.invalid !== "true") p.push(`불일치 [저장] 뒤 확인 칸 aria-invalid=${bad.invalid} — "true" 여야`);
+      if (!bad.described.some((x) => x.includes(MISMATCH))) p.push(`불일치 [저장] 뒤 aria-describedby 가 오류 글을 가리키지 않는다(${JSON.stringify(bad.described)})`);
+      if (bad.described.includes(HINT)) p.push("오류와 \"일치합니다\" 가 함께 이어진다 — 오류가 설명 자리를 대신해야");
+
+      // 다시 같게 고치면 오류가 걷히고 안내가 돌아온다
+      await next.fill("next-pw-12!");
+      const fixed = await read();
+      if (fixed.invalid === "true") p.push("같게 고쳤는데 오류가 남았다");
+      if (!fixed.described.includes(HINT)) p.push("같게 고쳤는데 \"일치합니다\" 가 돌아오지 않는다");
+      await ctx.close();
+      return p;
+    },
+  },
   {
     name: '화면의 표면 바닥(옆 패널 · 대화상자 · 팝오버 · 시트 · 경고)에 크기를 주지 않은 Button 을 span · div 로 묶지 않는다 — 바닥이 크기를 못 준다',
     async run() {

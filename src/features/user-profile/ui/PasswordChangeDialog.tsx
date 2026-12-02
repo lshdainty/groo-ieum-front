@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useId, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
@@ -59,6 +59,9 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
       confirm_password: '',
     },
   });
+
+  // 확인 칸의 "일치합니다" 안내용 — 새 비밀번호가 바뀌어도 따라간다
+  const newPassword = useWatch({ control: form.control, name: 'new_password' }) ?? '';
 
   // 확인 칸 다시 검사 — 오류가 붙은 동안에만(고치는 중엔 따라가고, 입력 중 글자마다 새 오류를 띄우지 않는다 — field.md "제출과 검증")
   const recheckConfirm = () => {
@@ -145,8 +148,16 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
                 name='confirm_password'
                 render={({ field, fieldState }) => (
                   // 미입력 · 불일치 모두 이 칸의 Field 오류 — 칸에 aria-invalid · aria-describedby(오류 글)가 걸리고 테두리가 빨개진다.
-                  // 비밀번호 확인은 칸을 떠날 때 알린다(인라인 검증 — field.md "제출과 검증"). 비어 있으면 아직 안 쓴 것이라 제출 때 말한다
-                  <Field label={t('confirmPassword')} required invalid={!!fieldState.error} errorMessage={fieldState.error?.message}>
+                  // 비밀번호 확인은 칸을 떠날 때 알린다(인라인 검증 — field.md "제출과 검증"). 비어 있으면 아직 안 쓴 것이라 제출 때 말한다.
+                  // 맞음은 설명 자리에 글로(field.md "맞음을 알릴 때" — 테두리 · 글자를 초록으로 바꾸지 않는다). 값이 있고 일치하면 바로 쓴다 —
+                  // 글자마다 띄우지 않는 것은 오류이고, 앞부분만 친 값은 일치하지 않으므로 다 친 순간에만 나타난다. 오류가 있으면 오류가 이 자리를 대신한다(Field)
+                  <Field
+                    label={t('confirmPassword')}
+                    required
+                    description={field.value && field.value === newPassword ? t('password.confirmMatchHint') : undefined}
+                    invalid={!!fieldState.error}
+                    errorMessage={fieldState.error?.message}
+                  >
                     <Input
                       {...field}
                       type='password'
