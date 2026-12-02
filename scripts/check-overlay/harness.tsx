@@ -5,6 +5,7 @@
 /* eslint-disable react-refresh/only-export-components -- 내보내지 않는 시험 진입 파일 */
 import { useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 
 import '@/app/config/i18n'
@@ -32,6 +33,7 @@ import { keyboardToolbarReserve } from '@/shared/ds/overlay'
 import { SnackbarProvider, useSnackbar } from '@/shared/ds/snackbar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/ds/tooltip'
 import { trackInputModality } from '@/shared/lib/input-modality'
+import { HomeEditPanel } from '@/features/dashboard/ui/HomeEditPanel'
 
 declare global {
   interface Window {
@@ -423,7 +425,25 @@ function EdgeScene() {
   )
 }
 
+// 홈 편집 옆 패널(1280 이상) — 실제 HomeEditPanel 을 연 채로 그린다. 바닥 [처음 모양으로] · [취소] · [저장] 이 바닥의 바로 아래 자식으로 Button small 36 을 받는지 본다
+const HOME_EDIT_IDS = ['vacation-stats', 'today-work-status', 'month-stats', 'profile']
+function HomeEditScene() {
+  const [client] = useState(() => new QueryClient())
+  return (
+    <QueryClientProvider client={client}>
+      <HomeEditPanel sessionKey={0} open onOpenChange={() => {}} userId='check' visible={HOME_EDIT_IDS.slice(0, 3)} stored={HOME_EDIT_IDS.slice(0, 3)} availableIds={HOME_EDIT_IDS} />
+    </QueryClientProvider>
+  )
+}
+
 function Scene() {
+  if (scene === 'home-edit') {
+    return (
+      <AppHistoryRouter>
+        <HomeEditScene />
+      </AppHistoryRouter>
+    )
+  }
   if (scene === 'edge') return <EdgeScene />
   if (scene === 'header') return <HeaderScene />
   if (scene === 'label') return <LabelScene />
