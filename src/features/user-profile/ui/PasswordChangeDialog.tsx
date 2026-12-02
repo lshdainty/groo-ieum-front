@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useId, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
@@ -11,7 +11,6 @@ import { Field } from '@/shared/ds/field';
 import { Input } from '@/shared/ds/input';
 import { useSnackbar } from '@/shared/ds/snackbar';
 import { PasswordRequirements } from '@/shared/ui/password-requirements/PasswordRequirements';
-import { PasswordMatch } from '@/shared/ui/password-requirements/PasswordMatch';
 import { useChangePasswordMutation } from '@/entities/user';
 import { createNewPasswordSchema } from '@/shared/lib';
 import { readWriteFailure } from '@/shared/ui/groo/write-error'
@@ -61,8 +60,10 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
     },
   });
 
-  // 확인 입력 일치 표시용 — 입력할 때마다 갱신
-  const newPassword = useWatch({ control: form.control, name: 'new_password' }) ?? '';
+  // 확인 칸 다시 검사 — 오류가 붙은 동안에만(고치는 중엔 따라가고, 입력 중 글자마다 새 오류를 띄우지 않는다 — field.md "제출과 검증")
+  const recheckConfirm = () => {
+    if (form.getFieldState('confirm_password').error) void form.trigger('confirm_password');
+  };
 
   useEffect(() => {
     if (open) {
@@ -124,7 +125,16 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
                   // 오류는 칸 바로 아래(Field 꼬리), 규칙 목록은 그 아래 — Field 밖에 둔다
                   <div className='flex flex-col gap-x2' data-new-password>
                     <Field label={t('newPassword')} required invalid={!!fieldState.error} errorMessage={fieldState.error?.message}>
-                      <Input {...field} type='password' placeholder={t('newPasswordPlaceholder')} />
+                      <Input
+                        {...field}
+                        type='password'
+                        placeholder={t('newPasswordPlaceholder')}
+                        onChange={(e) => {
+                          field.onChange(e);
+                          // 새 비밀번호가 바뀌면 확인 칸의 "일치하지 않습니다" 도 다시 본다
+                          recheckConfirm();
+                        }}
+                      />
                     </Field>
                     <PasswordRequirements password={field.value} />
                   </div>
@@ -134,10 +144,22 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
                 control={form.control}
                 name='confirm_password'
                 render={({ field, fieldState }) => (
-                  // 불일치는 아래 PasswordMatch 가 입력 중에 이미 보여주므로, 여기선 미입력 에러만 남긴다
-                  <Field label={t('confirmPassword')} required invalid={!!fieldState.error && !field.value} errorMessage={fieldState.error?.message}>
-                    <Input {...field} type='password' placeholder={t('confirmPasswordPlaceholder')} />
-                    <PasswordMatch password={newPassword} confirmPassword={field.value} />
+                  // 미입력 · 불일치 모두 이 칸의 Field 오류 — 칸에 aria-invalid · aria-describedby(오류 글)가 걸리고 테두리가 빨개진다.
+                  // 비밀번호 확인은 칸을 떠날 때 알린다(인라인 검증 — field.md "제출과 검증"). 비어 있으면 아직 안 쓴 것이라 제출 때 말한다
+                  <Field label={t('confirmPassword')} required invalid={!!fieldState.error} errorMessage={fieldState.error?.message}>
+                    <Input
+                      {...field}
+                      type='password'
+                      placeholder={t('confirmPasswordPlaceholder')}
+                      onChange={(e) => {
+                        field.onChange(e);
+                        recheckConfirm();
+                      }}
+                      onBlur={() => {
+                        field.onBlur();
+                        if (form.getValues('confirm_password')) void form.trigger('confirm_password');
+                      }}
+                    />
                   </Field>
                 )}
               />
