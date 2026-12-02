@@ -2,7 +2,8 @@
 /**
  * 시트 · 딤 · 스낵바 · 히스토리 · 오류 경계 · 키보드가 뜬 채 닫기를 크로미움에서 확인한다 — groo-damda-front 에서 들인 겹침 수정
  * (#621 · #623 · #626 · #627 · #628 · #630 · #631)의 담다 시험(vitest · jsdom)을 이 레포에 맞게 옮긴 것이다. 스크롤 칸 가장자리
- * (#680 · #685 ~ #688 — 무대 edge)도 같은 자리에서 본다. EDGE_LOG=1 이면 그 잰 값을 줄마다 찍는다.
+ * (#680 · #685 ~ #688 — 무대 edge) · 키보드 초점 드러내기의 Field 한 벌 기준(무대 field)도 같은 자리에서 본다. EDGE_LOG=1 이면 그 잰
+ * 값을 줄마다 찍는다.
  *
  * 이 레포에는 단위 테스트 러너가 없어 check-auth-callback 처럼 개발 서버와 Playwright 로 실제 화면을 돈다. 무대는
  * scripts/check-overlay/harness.tsx(개발 서버만 그린다 — 운영 빌드에 들어가지 않는다). 키보드는 크로미움에 없으므로
@@ -1878,6 +1879,185 @@ for (const [surface, head, foot] of [
   ["popover", false, false],
 ])
   cases.push(edgeCase(surface, head, foot));
+
+// ── 키보드 초점 드러내기 — Field 한 벌(2026-12-03 QA · DESIGN.md Layout › Safe Area "화면 키보드" "초점 칸 전체가 … 보입니다 ·
+// 칸이 반쯤이라도 가리지 않습니다") ──
+// 무대 scene=field — 실제 부서 수정 대화상자(DepartmentFormDialog)를 1280(Dialog) · 390(Bottom Sheet)에서 연다. 본문이 조금 넘치는 높이
+// (1280 × 866 — 끝까지 52, QA 의 대화상자와 같은 넘침)에서 브라우저는 입력만 보이게 멈춰 "한글 이름" 라벨이 위로 숨었다(52 → 30).
+// 판정(전 → 후 실측은 PR 본문):
+//   ① 끝 칸(설명)에서 Tab 으로 바닥 · 넘김을 지나 첫 칸(한글 이름)까지 — 첫 Field 라벨 윗변 ≥ 칸 위 + scroll-padding
+//   ② 보통 Shift+Tab 으로 위 Field — 입력은 보이고 라벨만 숨은 자리에서 올라가면 라벨까지 보인다
+//   ③ Field 가 보이는 칸보다 크면(설명 40줄 Textarea) 입력 요소 기준 — 입력 윗변을 칸 위에(Field 윗변이 아니라)
+//   ④ Field 한 벌이 이미 보이면 scrollTop 그대로
+//   ⑤ 마우스로 라벨이 숨은 Field 의 입력을 눌러도 scrollTop 그대로
+const FIELD_VIEW = { dialog: [1280, 866], sheet: [390, 760] };
+async function fieldState(page) {
+  return page.evaluate(() => {
+    const body = document.querySelector("[data-slot=dialog-body], [data-slot=bottom-sheet-body]");
+    const r = body.getBoundingClientRect();
+    const cs = getComputedStyle(body);
+    const viewTop = r.top + body.clientTop + (parseFloat(cs.scrollPaddingTop) || 0);
+    const viewBottom = r.top + body.clientTop + body.clientHeight - (parseFloat(cs.scrollPaddingBottom) || 0);
+    const fields = [...body.querySelectorAll("[data-slot=field]")].map((f) => {
+      const b = f.getBoundingClientRect();
+      const control = f.querySelector("input, textarea");
+      return { top: b.top, bottom: b.bottom, controlTop: control?.getBoundingClientRect().top ?? null };
+    });
+    const a = document.activeElement;
+    const own = a?.closest?.("[data-slot=field]");
+    return {
+      slot: body.dataset.slot,
+      scrollTop: body.scrollTop,
+      maxScroll: body.scrollHeight - body.clientHeight,
+      viewTop,
+      viewBottom,
+      fields,
+      activeField: own ? [...body.querySelectorAll("[data-slot=field]")].indexOf(own) : -1,
+      activeTag: a?.tagName,
+      activeTop: a?.getBoundingClientRect().top ?? null,
+    };
+  });
+}
+function fieldCase(surface) {
+  const [width, height] = FIELD_VIEW[surface];
+  return {
+    name: `키보드 초점 드러내기 — 부서 수정 ${surface} ${width}×${height}: 끝 → Tab 첫 칸 라벨까지, Shift+Tab 위 칸 라벨까지, 긴 Textarea 는 입력 기준, 보이면 그대로, 마우스 그대로`,
+    async run() {
+      const p = [];
+      const log = { surface };
+      const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width, height } });
+      try {
+        const open = async (extra = "") => {
+          const page = await ctx.newPage();
+          await page.goto(`${base}${HARNESS}?scene=field${extra}`);
+          await page.locator("[data-slot=field]").first().waitFor();
+          await page.waitForTimeout(450);
+          return page;
+        };
+        // 키보드로 칸에 들어간 것처럼 — 키를 한 번 눌러 둔 뒤 preventScroll 초점(브라우저 스크롤 없이 지금 자리 그대로)
+        const kbFocus = async (page, pick) => {
+          await page.keyboard.press("Shift");
+          await page.evaluate((pick) => {
+            const body = document.querySelector("[data-slot=dialog-body], [data-slot=bottom-sheet-body]");
+            const el = pick === "desc" ? body.querySelector("textarea") : body.querySelectorAll("[data-slot=field]")[pick].querySelector("input, textarea");
+            el.focus({ preventScroll: true });
+          }, pick);
+          await page.waitForTimeout(120);
+        };
+        const setScroll = (page, v) =>
+          page.evaluate((v) => {
+            document.querySelector("[data-slot=dialog-body], [data-slot=bottom-sheet-body]").scrollTop = v;
+          }, v);
+        // 0번 Field 입력은 보이고 라벨만 숨은 자리 — 입력 윗변을 칸 위 + 2 에
+        const hideLabel = async (page, idx) => {
+          const s = await fieldState(page);
+          await setScroll(page, s.scrollTop + (s.fields[idx].controlTop - (s.viewTop + 2)));
+          await page.waitForTimeout(60);
+          return fieldState(page);
+        };
+
+        // ① 끝 칸 → Tab … → 첫 칸
+        {
+          const page = await open();
+          let s = await fieldState(page);
+          if (!(s.maxScroll > 20)) p.push(`본문이 넘치지 않는다(maxScroll ${s.maxScroll})`);
+          await setScroll(page, s.maxScroll);
+          await kbFocus(page, "desc");
+          const before = (await fieldState(page)).scrollTop;
+          let presses = 0;
+          for (; presses < 8; presses += 1) {
+            await page.keyboard.press("Tab");
+            await page.waitForTimeout(120);
+            s = await fieldState(page);
+            if (s.activeField === 0 && s.activeTag === "INPUT") break;
+          }
+          log.wrap = { before, after: s.scrollTop, labelTop: +(s.fields[0].top - s.viewTop).toFixed(1), presses: presses + 1 };
+          if (s.activeField !== 0) p.push("Tab 으로 첫 칸(한글 이름)에 닿지 못했다");
+          else if (s.fields[0].top < s.viewTop - 0.5)
+            p.push(`끝 → 첫 칸: 라벨 윗변이 칸 위(+scroll-padding)보다 ${(s.viewTop - s.fields[0].top).toFixed(1)} 위에 숨었다(scrollTop ${before} → ${s.scrollTop})`);
+          await page.close();
+        }
+        // ② Shift+Tab 으로 위 Field
+        {
+          const page = await open();
+          await kbFocus(page, 1);
+          const before = await hideLabel(page, 0);
+          if (!(before.fields[0].top < before.viewTop)) p.push("Shift+Tab 무대: 위 Field 라벨이 숨지 않았다");
+          await page.keyboard.press("Shift+Tab");
+          await page.waitForTimeout(150);
+          const s = await fieldState(page);
+          log.shiftTab = { before: before.scrollTop, after: s.scrollTop, labelTop: +(s.fields[0].top - s.viewTop).toFixed(1) };
+          if (s.activeField !== 0) p.push(`Shift+Tab 이 위 칸으로 가지 않았다(${s.activeField})`);
+          else if (s.fields[0].top < s.viewTop - 0.5)
+            p.push(`Shift+Tab 위 칸: 라벨 윗변이 칸 위보다 ${(s.viewTop - s.fields[0].top).toFixed(1)} 위에 숨었다(scrollTop ${before.scrollTop} → ${s.scrollTop})`);
+          await page.close();
+        }
+        // ③ 긴 Textarea(설명 40줄) — 바로 앞 칸에서 Tab
+        {
+          const page = await open("&desc=long");
+          await page.keyboard.press("Shift");
+          await page.evaluate(() => {
+            const body = document.querySelector("[data-slot=dialog-body], [data-slot=bottom-sheet-body]");
+            const content = body.closest("[role=dialog]") ?? body.parentElement;
+            const all = [...content.querySelectorAll("button, input, textarea, [tabindex]:not([tabindex='-1'])")].filter(
+              (el) => !el.disabled && el.getClientRects().length > 0 && el.tabIndex >= 0,
+            );
+            const i = all.indexOf(body.querySelector("textarea"));
+            body.scrollTop = 0;
+            all[i - 1].focus({ preventScroll: true });
+          });
+          await page.waitForTimeout(150);
+          await page.keyboard.press("Tab");
+          await page.waitForTimeout(150);
+          const s = await fieldState(page);
+          const last = s.fields.at(-1);
+          log.longTextarea = { after: s.scrollTop, fieldH: Math.round(last.bottom - last.top), view: Math.round(s.viewBottom - s.viewTop), inputTop: +(s.activeTop - s.viewTop).toFixed(1) };
+          if (s.activeTag !== "TEXTAREA") p.push(`긴 Textarea 에 닿지 못했다(${s.activeTag})`);
+          else {
+            if (!(last.bottom - last.top > s.viewBottom - s.viewTop)) p.push("긴 Textarea Field 가 보이는 칸보다 작다 — 무대가 바뀌었다");
+            if (Math.abs(s.activeTop - s.viewTop) > 1) p.push(`긴 Textarea: 입력 윗변이 칸 위에 오지 않았다(${(s.activeTop - s.viewTop).toFixed(1)})`);
+          }
+          await page.close();
+        }
+        // ④ 이미 보이면 그대로 — 첫 칸에서 Tab 으로 둘째 칸(둘 다 보이는 자리)
+        {
+          const page = await open();
+          await setScroll(page, 0);
+          await kbFocus(page, 0);
+          const before = await fieldState(page);
+          const f = before.fields[1];
+          if (!(f.top >= before.viewTop && f.bottom <= before.viewBottom)) p.push("보임 무대: 둘째 Field 가 다 보이지 않는다");
+          await page.keyboard.press("Tab");
+          await page.waitForTimeout(150);
+          const s = await fieldState(page);
+          log.visible = { before: before.scrollTop, after: s.scrollTop };
+          if (s.activeField !== 1) p.push(`Tab 이 둘째 칸으로 가지 않았다(${s.activeField})`);
+          if (s.scrollTop !== before.scrollTop) p.push(`이미 보이는 Field 로 옮겼는데 본문이 ${s.scrollTop - before.scrollTop} 움직였다`);
+          await page.close();
+        }
+        // ⑤ 마우스 — 라벨이 숨은 Field 의 입력을 눌러도 그대로
+        {
+          const page = await open();
+          await page.mouse.click(5, 5);
+          const before = await hideLabel(page, 0);
+          const box = await page.locator("[data-slot=field] input").first().boundingBox();
+          await page.mouse.click(box.x + 20, box.y + box.height / 2);
+          await page.waitForTimeout(150);
+          const s = await fieldState(page);
+          log.mouse = { before: before.scrollTop, after: s.scrollTop };
+          if (s.activeField !== 0) p.push("마우스로 누른 칸에 초점이 가지 않았다");
+          if (Math.abs(s.scrollTop - before.scrollTop) > 0.5) p.push(`마우스로 누른 칸에 본문이 ${s.scrollTop - before.scrollTop} 움직였다`);
+          await page.close();
+        }
+      } finally {
+        await ctx.close();
+      }
+      if (process.env.EDGE_LOG) console.log(`  · ${JSON.stringify(log)}`);
+      return p;
+    },
+  };
+}
+for (const surface of ["dialog", "sheet"]) cases.push(fieldCase(surface));
 
 const only = process.argv[2];
 const picked = only ? cases.filter((c) => c.name.includes(only)) : cases;
