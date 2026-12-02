@@ -1383,6 +1383,84 @@ const cases = [
       return p;
     },
   },
+  // ── 비밀번호 바꾸기 대화상자 — 확인 칸의 오류는 그 칸의 Field 오류(groo-design field.md "제출과 검증" · 접근성 WCAG 3.3.1 · 1.3.1) ──
+  // 불일치 글을 칸 밖(PasswordMatch)에 따로 그리고 칸은 미입력일 때만 invalid 로 두면, 글은 보여도 칸에 aria-invalid 가 없어
+  // 화면 읽기 프로그램이 칸을 오류로 읽지 못한다(QA 2026-12-03). 비밀번호 확인은 칸을 떠날 때 알리고 입력 중엔 띄우지 않는다
+  {
+    name: "비밀번호 바꾸기 — 새 비밀번호 · 확인이 다르면 확인 칸이 오류(aria-invalid · aria-describedby → 오류 글 · 빨간 테두리), 떠날 때 알리고 고치면 걷힌다",
+    async run() {
+      const { ctx, page, errors } = await open("password-change", { width: 1440 });
+      const MISMATCH = "비밀번호가 일치하지 않습니다.";
+      const current = page.getByLabel("현재 비밀번호", { exact: true });
+      const next = page.getByLabel("새 비밀번호", { exact: true });
+      const confirm = page.getByLabel("새 비밀번호 확인", { exact: true });
+      await confirm.waitFor();
+      // 칸의 오류 상태 — aria-invalid · aria-describedby 가 가리키는 글 · Field 의 data-invalid · 칸 테두리(안쪽 2px)
+      const read = () =>
+        confirm.evaluate((el) => {
+          const ids = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+          const described = ids.map((id) => document.getElementById(id)?.textContent?.trim() ?? `(없는 id ${id})`);
+          const field = el.closest("[data-slot=field]");
+          return { invalid: el.getAttribute("aria-invalid"), described, fieldInvalid: field?.hasAttribute("data-invalid") ?? false };
+        });
+      const p = [...errors];
+      const expectInvalid = (m, when) => {
+        if (m.invalid !== "true") p.push(`${when}: 확인 칸 aria-invalid=${m.invalid} — "true" 여야`);
+        if (!m.described.some((s) => s.includes(MISMATCH))) p.push(`${when}: 확인 칸 aria-describedby 가 오류 글을 가리키지 않는다(${JSON.stringify(m.described)})`);
+        if (!m.fieldInvalid) p.push(`${when}: 확인 칸 Field 에 data-invalid 가 없다(오류 모양이 안 걸린다)`);
+      };
+      const expectValid = (m, when) => {
+        if (m.invalid === "true") p.push(`${when}: 확인 칸 aria-invalid="true" — 아직 오류가 아니어야`);
+        if (m.described.some((s) => s.includes(MISMATCH))) p.push(`${when}: 불일치 글이 아직 보인다`);
+      };
+
+      await current.fill("current-pw1!");
+      await next.fill("next-pw-12!");
+      await confirm.fill("next-pw-13!");
+      // 입력 중(칸을 떠나기 전)에는 띄우지 않는다
+      expectValid(await read(), "입력 중");
+      await confirm.press("Tab");
+      const left = await read();
+      expectInvalid(left, "확인 칸을 떠난 뒤");
+      // 불일치 글이 칸 밖에 따로 서지 않는다 — 확인 칸 Field 안(꼬리의 오류 글 · 화면 밖 알림 자리)에만
+      const outside = await confirm.evaluate((el, text) => {
+        const field = el.closest("[data-slot=field]");
+        return [...document.querySelectorAll("p, span, div")].filter(
+          (n) => n.children.length === 0 && n.textContent.trim() === text && !field?.contains(n),
+        ).length;
+      }, MISMATCH);
+      if (outside) p.push(`불일치 글이 확인 칸 Field 밖에 ${outside} 번 그려진다 — 칸의 오류 글 하나여야`);
+
+      // 고치면(같은 값) 걷힌다 — 오류가 붙은 칸은 고치는 동안 다시 본다
+      await confirm.fill("next-pw-12!");
+      expectValid(await read(), "확인 칸을 같은 값으로 고친 뒤");
+
+      // 저장을 눌러도 같다 — 새 비밀번호를 바꿔 다시 어긋나게 한 뒤 [저장]
+      await next.fill("next-pw-99!");
+      await page.getByRole("button", { name: "저장", exact: true }).click();
+      const submitted = await read();
+      expectInvalid(submitted, "다른 값으로 [저장] 누른 뒤");
+      // 오류 모양 — 칸 상자(text-input)가 data-invalid 를 받고 안쪽 테두리(::after)가 stroke-critical-solid(색 전환 d2 가 끝난 뒤 잰다)
+      await page.waitForTimeout(400);
+      const frame = await confirm.evaluate((el) => {
+        const root = el.closest("[data-slot=text-input]");
+        const probe = document.createElement("div");
+        probe.style.color = "var(--color-stroke-critical-solid)";
+        document.body.append(probe);
+        const critical = getComputedStyle(probe).color;
+        probe.remove();
+        return { invalid: root?.hasAttribute("data-invalid") ?? false, border: root ? getComputedStyle(root, "::after").borderTopColor : null, critical };
+      });
+      if (!frame.invalid) p.push("확인 칸 상자(text-input)에 data-invalid 가 없다");
+      else if (frame.border !== frame.critical) p.push(`확인 칸 테두리 ${frame.border} — 오류 색 ${frame.critical} 이어야`);
+
+      // 새 비밀번호를 확인과 같게 고치면 확인 칸 오류도 걷힌다(교차 칸 다시 보기)
+      await next.fill("next-pw-12!");
+      expectValid(await read(), "새 비밀번호를 확인과 같게 고친 뒤");
+      await ctx.close();
+      return p;
+    },
+  },
   {
     name: '화면의 표면 바닥(옆 패널 · 대화상자 · 팝오버 · 시트 · 경고)에 크기를 주지 않은 Button 을 span · div 로 묶지 않는다 — 바닥이 크기를 못 준다',
     async run() {

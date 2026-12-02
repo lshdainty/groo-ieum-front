@@ -34,6 +34,7 @@ import { SnackbarProvider, useSnackbar } from '@/shared/ds/snackbar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/ds/tooltip'
 import { trackInputModality } from '@/shared/lib/input-modality'
 import { HomeEditPanel } from '@/features/dashboard/ui/HomeEditPanel'
+import { PasswordChangeDialog } from '@/features/user-profile/ui/PasswordChangeDialog'
 
 declare global {
   interface Window {
@@ -436,7 +437,26 @@ function HomeEditScene() {
   )
 }
 
+// 비밀번호 바꾸기 대화상자(1280 이상) — 실제 PasswordChangeDialog 를 연 채로 그린다. 확인 칸의 미입력 · 불일치 오류가 그 칸의 Field 오류(aria-invalid · aria-describedby)인지 본다
+function PasswordChangeScene() {
+  const [client] = useState(() => new QueryClient())
+  return (
+    <QueryClientProvider client={client}>
+      <SnackbarProvider>
+        <PasswordChangeDialog open onOpenChange={() => {}} />
+      </SnackbarProvider>
+    </QueryClientProvider>
+  )
+}
+
 function Scene() {
+  if (scene === 'password-change') {
+    return (
+      <AppHistoryRouter>
+        <PasswordChangeScene />
+      </AppHistoryRouter>
+    )
+  }
   if (scene === 'home-edit') {
     return (
       <AppHistoryRouter>
