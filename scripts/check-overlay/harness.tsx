@@ -35,6 +35,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shar
 import { trackInputModality } from '@/shared/lib/input-modality'
 import { HomeEditPanel } from '@/features/dashboard/ui/HomeEditPanel'
 import { PasswordChangeDialog } from '@/features/user-profile/ui/PasswordChangeDialog'
+import { DepartmentFormDialog } from '@/features/admin-company/ui/DepartmentFormDialog'
 
 declare global {
   interface Window {
@@ -449,6 +450,32 @@ function PasswordChangeScene() {
   )
 }
 
+// 키보드 초점 드러내기 — Field 한 벌(라벨 · 입력 · 꼬리) 기준(2026-12-03 QA). 실제 부서 수정 대화상자(DepartmentFormDialog — 1280 이상
+// Dialog, 아래는 Bottom Sheet)를 연 채로 그린다. ?desc=long 이면 설명이 40줄이라 설명 Field 가 본문의 보이는 칸보다 크다(입력 기준)
+function FieldScene() {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  const longDesc = params.get('desc') === 'long'
+  const dept = {
+    department_id: 2,
+    department_name: 'Development',
+    department_name_kr: '개발팀',
+    parent_id: 1,
+    head_user_id: '',
+    tree_level: 1,
+    department_desc: longDesc ? Array.from({ length: 40 }, (_, i) => `설명 ${i + 1}줄`).join('\n') : '서비스 개발을 맡는다',
+    color_code: 'blue',
+    children: [],
+  }
+  const top = { ...dept, department_id: 1, department_name: 'Company', department_name_kr: '본사', parent_id: null as unknown as number, tree_level: 0, color_code: 'green', children: [dept] }
+  return (
+    <QueryClientProvider client={client}>
+      <SnackbarProvider>
+        <DepartmentFormDialog open onOpenChange={() => {}} target={{ kind: 'edit', dept }} departments={[top]} companyId='check' />
+      </SnackbarProvider>
+    </QueryClientProvider>
+  )
+}
+
 function Scene() {
   if (scene === 'password-change') {
     return (
@@ -465,6 +492,13 @@ function Scene() {
     )
   }
   if (scene === 'edge') return <EdgeScene />
+  if (scene === 'field') {
+    return (
+      <AppHistoryRouter>
+        <FieldScene />
+      </AppHistoryRouter>
+    )
+  }
   if (scene === 'header') return <HeaderScene />
   if (scene === 'label') return <LabelScene />
   if (scene === 'fit') return <FitScene />
