@@ -25,9 +25,9 @@ import { BottomSheet, BottomSheetBody, BottomSheetContent, BottomSheetFooter } f
 import { Button, ResponsivePair } from '@/shared/ds/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/shared/ds/dialog'
 import { HelpBubble, HelpBubbleContent, HelpBubbleTrigger } from '@/shared/ds/help-bubble'
-import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ds/popover'
+import { Popover, PopoverBody, PopoverContent, PopoverFooter, PopoverTrigger } from '@/shared/ds/popover'
 import { MenuSheet, MenuSheetContent, MenuSheetGroup, MenuSheetItem } from '@/shared/ds/menu-sheet'
-import { SidePanel, SidePanelBody, SidePanelContent } from '@/shared/ds/side-panel'
+import { SidePanel, SidePanelBody, SidePanelContent, SidePanelFooter } from '@/shared/ds/side-panel'
 import { keyboardToolbarReserve } from '@/shared/ds/overlay'
 import { SnackbarProvider, useSnackbar } from '@/shared/ds/snackbar'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/ds/tooltip'
@@ -361,7 +361,70 @@ function FitScene() {
   )
 }
 
+// 스크롤 칸 가장자리(groo-design #276 · #279 · #280 · #281 · 담다 #680 · #685 ~ #688) — ?surface=sheet|panel|dialog|popover,
+// ?head=0 이면 보이는 머리 없이(대화상자 · 팝오버만 — 시트 · 옆 패널은 제목이 늘 있다), ?foot=0 이면 바닥 없이. 본문은 넘치는 버튼 줄
+// (첫 줄 · 끝 줄이 높이 40 컨트롤)이라 첫 · 끝 줄의 초점 고리가 스크롤 칸 위 · 아래 끝에 닿는다
+function EdgeScene() {
+  // ?rows= — 줄 수(기본 14 — 넘친다). 넘치지 않는 짧은 본문으로 가만히 있을 때의 거리를 잰다
+  const EDGE_ROWS = Number(params.get('rows') ?? 14)
+  const surface = params.get('surface') ?? 'sheet'
+  const head = params.get('head') !== '0'
+  const foot = params.get('foot') !== '0'
+  const noop = () => {}
+  const rows = (
+    <div className='flex flex-col items-start gap-x3'>
+      {Array.from({ length: EDGE_ROWS }, (_, i) => (
+        <Button key={i} variant='neutralWeak' data-row={i}>
+          줄 {i + 1}
+        </Button>
+      ))}
+    </div>
+  )
+  const done = <Button data-check='foot'>확인</Button>
+  const title = head ? '줄 고르기' : undefined
+  const label = head ? undefined : '줄 고르기'
+  if (surface === 'sheet')
+    return (
+      <BottomSheet open onOpenChange={noop}>
+        <BottomSheetContent title='줄 고르기' aria-describedby={undefined}>
+          <BottomSheetBody>{rows}</BottomSheetBody>
+          {foot && <BottomSheetFooter>{done}</BottomSheetFooter>}
+        </BottomSheetContent>
+      </BottomSheet>
+    )
+  if (surface === 'panel')
+    return (
+      <SidePanel open onOpenChange={noop}>
+        <SidePanelContent title='줄 고르기' aria-describedby={undefined}>
+          <SidePanelBody>{rows}</SidePanelBody>
+          {foot && <SidePanelFooter>{done}</SidePanelFooter>}
+        </SidePanelContent>
+      </SidePanel>
+    )
+  if (surface === 'dialog')
+    return (
+      <Dialog open onOpenChange={noop}>
+        <DialogContent title={title} aria-label={label} aria-describedby={undefined}>
+          <DialogBody>{rows}</DialogBody>
+          {foot && <DialogFooter>{done}</DialogFooter>}
+        </DialogContent>
+      </Dialog>
+    )
+  return (
+    <Popover open>
+      <PopoverTrigger asChild>
+        <Button>열기</Button>
+      </PopoverTrigger>
+      <PopoverContent title={title} aria-label={label} align='start'>
+        <PopoverBody>{rows}</PopoverBody>
+        {foot && <PopoverFooter>{done}</PopoverFooter>}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function Scene() {
+  if (scene === 'edge') return <EdgeScene />
   if (scene === 'header') return <HeaderScene />
   if (scene === 'label') return <LabelScene />
   if (scene === 'fit') return <FitScene />

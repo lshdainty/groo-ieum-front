@@ -171,22 +171,24 @@ export function ColorRow({
       dot={dot}
       dotSize={12}
       surfaceTitle={title}
+      // 스크롤 칸이 Color Swatch 초점 고리(바깥 8)를 자르지 않게 — DESIGN.md 스크롤 칸 가장자리(groo-design#278)
+      // · 시트: 위 4 = 8 − 시트 본문 위 4(내장)
+      // · 팝오버: 0 — 머리 없는 팝오버 본문이 위 24 를 두어 이미 8 이상이다
+      sheetInsetClassName='pt-x1'
       popoverClassName='w-fit'
       errorMessage={errorMessage}
     >
       {({ close }) => (
-        <div className='pt-x1'>
-          <ColorSwatchGroup
-            aria-label={title}
-            value={value as ColorSwatchValue | null}
-            currentColor={currentHex ?? undefined}
-            onValueChange={(v) => {
-              // "지금 색" 칸을 고르면 고른 것을 되돌려 저장 값을 그대로 둔다
-              onChange(v === 'current' ? null : v)
-              close()
-            }}
-          />
-        </div>
+        <ColorSwatchGroup
+          aria-label={title}
+          value={value as ColorSwatchValue | null}
+          currentColor={currentHex ?? undefined}
+          onValueChange={(v) => {
+            // "지금 색" 칸을 고르면 고른 것을 되돌려 저장 값을 그대로 둔다
+            onChange(v === 'current' ? null : v)
+            close()
+          }}
+        />
       )}
     </PickerRow>
   )

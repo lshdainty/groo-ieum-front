@@ -1,33 +1,109 @@
 // Side Panel 을 어디서 재나 — scripts/check-ds-spec.mjs(npm run ds:check)가 읽는다.
-// 견본의 첫 요소(root)는 무대(overlay-stage.tsx) — 패널은 무대 안에 열린 모달이라 모두 선택자로 잰다. 카탈로그는 오른쪽 medium 기본 한 장.
-// 재지 않는 값: root.height · root.maxWidth · root.paddingBottom(안전 영역·문장) · root.position · closeButton.top/right/touchTarget/transition*(투명 상자를 당겨 놓아 값이 다르다)
-//   · divider.*(안쪽 그림자 — data-scrolled 가 나타남을 정한다) · body.overflowY · footer.buttonSize · left/fog 규칙(견본 없음)
-const P = "[data-slot=side-panel-content]";
+// [요소, 재는 법, CSS 속성, { skipIf }] — 형식은 검사기 머리 주석.
+//
+// 견본의 첫 요소(root)는 무대다(overlay-stage.tsx) — 패널은 무대 안에 열린 모달이라 모두 선택자로 잰다. 이음 카탈로그 견본은
+// 오른쪽 medium 한 장이다(왼쪽 서랍 · 누름 견본 없음). 담다 판(#684 · #686 · #688)의 잴 자리를 이음 판 부품에 그대로 쓴다.
+// 본문 여백은 "바닥이 없을 때만 아래 24 · 끝 흐림이면 20 · 80 · 머리 바로 아래일 때 위 4" 처럼 조건이 있다 — 선택자(:last-child · 흐림 속성)가 그 조건이라
+// 맞지 않는 견본에서는 요소를 못 찾아 재지 않는다.
+// 재지 않는 것 —
+//   root.height · root.maxWidth · root.paddingBottom · root.position   "화면 높이 전체" · "80%" · "아래 안전 영역" · "오른쪽 끝" 은
+//     문장이다(side-panel.test.tsx 가 클래스를 본다). 무대 안에서는 높이를 무대에 맞춰 연다
+//   closeButton.top · closeButton.right   아이콘 기준 위 28 · 오른쪽 24 라 투명 상자(52)는 15 씩 당겨 놓는다 — 상자 자리와 값이 다르다(클래스를 테스트가 본다)
+//   closeButton.touchTarget · closeButton.transition*   52 상자 자체가 누르는 영역이다 · 속성마다 시간이 달라 한 값으로 비교되지 않는다
+//   closeButton.scale · fog.mask · fog.size · footer.buttonSize   문장 · 그라디언트라 재는 법으로 맞출 수 없다
+//   divider.*   머리 아래 선은 안쪽 그림자다 — 이음 판(groo-design 레시피)은 색을 이름표(--side-panel-divider) 없이 그림자 값에 바로
+//     쓴다(담다 판과 다른 자리). 나타남(data-scrolled)은 scripts/check-overlay.mjs 가 본다
+//   motion   시간 · 곡선 · 미끄러짐은 CSS 값이 아니라 애니메이션이다
+const PANEL = "[data-slot=side-panel-content]";
+const HEADER = "[data-slot=side-panel-header]";
+const CLOSE = "[data-slot=side-panel-close]";
+const BODY = "[data-slot=side-panel-body]";
+const FOOTER = "[data-slot=side-panel-footer]";
+// 머리 바로 아래 본문 — 머리 다음 형제가 본문이거나, 그 사이에 머리 위에 떠 있는 닫기 버튼만 있다. 끝 흐림 본문은 자리와 상관없이 20
+const BODY_UNDER_HEADER = `${BODY}:is([data-scroll-fog], ${HEADER} + *, ${CLOSE} + *)`;
+const HEADER_OVER_BODY = `${HEADER}:has(+ ${BODY}, ~ ${CLOSE} + ${BODY})`;
+
+// "위 4px · 아래 4px" → 4(위) · 4(아래). 그 쪽 수가 없으면 문장으로 보고 재지 않는다
+const scrollPaddingSide = (side) => (value) => {
+  const m = new RegExp(`${side}\\s*(\\d+(?:\\.\\d+)?)px`).exec(String(value));
+  return m ? Number(m[1]) : null;
+};
+
 export default {
-  "overlay.background": ["[data-slot=side-panel-overlay]", "color", "background-color"],
+  "overlay.background": [
+    "[data-slot=side-panel-overlay]",
+    "color",
+    "background-color",
+  ],
   "overlay.zIndex": ["[data-slot=side-panel-overlay]", "exact", "z-index"],
-  "root.radius": [P, "px", "border-top-left-radius"],
-  "root.background": [P, "color", "background-color"],
-  "root.shadow": [P, "exact", "box-shadow"],
-  "root.zIndex": [P, "exact", "z-index"],
-  "root.width": [P, "px", "width"],
-  "header.paddingTop": ["[data-slot=side-panel-header]", "px", "padding-top"],
-  "header.paddingX": ["[data-slot=side-panel-header]", "px", "padding-left"],
-  "header.paddingBottom": ["[data-slot=side-panel-header]", "px", "padding-bottom"],
-  "header.minHeight": ["[data-slot=side-panel-header]", "px", "min-height"],
-  "header.gap": ["[data-slot=side-panel-header]", "px", "row-gap"],
+  "root.radius": [PANEL, "px", "border-top-left-radius"],
+  "root.background": [PANEL, "color", "background-color"],
+  "root.shadow": [PANEL, "exact", "box-shadow"],
+  "root.zIndex": [PANEL, "exact", "z-index"],
+  "root.width": [PANEL, "px", "width"],
+  "header.paddingTop": [HEADER, "px", "padding-top"],
+  "header.paddingX": [HEADER, "px", "padding-left"],
+  // 머리 아래 · 최소 높이는 바로 밑이 본문일 때만 스펙 규칙이 정한다(끝 흐림 없으면 12 · 66, 끝 흐림이면 16 · 70). 사이 칸이
+  // 끼거나 본문이 없는 머리(16 · 70)는 스펙이 조합으로 나누지 않아 재지 않는다
+  "header.paddingBottom": [HEADER_OVER_BODY, "px", "padding-bottom"],
+  "header.minHeight": [HEADER_OVER_BODY, "px", "min-height"],
+  "header.gap": [HEADER, "px", "row-gap"],
   "title.typography": ["[data-slot=side-panel-title]", "typography"],
   "title.fontWeight": ["[data-slot=side-panel-title]", "exact", "font-weight"],
   "title.foreground": ["[data-slot=side-panel-title]", "color", "color"],
-  "description.typography": ["[data-slot=side-panel-description]", "typography"],
-  "description.fontWeight": ["[data-slot=side-panel-description]", "exact", "font-weight"],
-  "description.foreground": ["[data-slot=side-panel-description]", "color", "color"],
-  "closeButton.size": ["[data-slot=side-panel-close]", "px", "width"],
-  "closeButton.radius": ["[data-slot=side-panel-close]", "px", "border-top-left-radius"],
-  "closeButton.color": ["[data-slot=side-panel-close]", "color", "color"],
-  "body.paddingX": ["[data-slot=side-panel-body]", "px", "padding-left"],
-  "footer.paddingTop": ["[data-slot=side-panel-footer]", "px", "padding-top"],
-  "footer.paddingX": ["[data-slot=side-panel-footer]", "px", "padding-left"],
-  "footer.paddingBottom": ["[data-slot=side-panel-footer]", "px", "padding-bottom"],
-  "footer.gap": ["[data-slot=side-panel-footer]", "px", "column-gap"],
+  "description.typography": [
+    "[data-slot=side-panel-description]",
+    "typography",
+  ],
+  "description.fontWeight": [
+    "[data-slot=side-panel-description]",
+    "exact",
+    "font-weight",
+  ],
+  "description.foreground": [
+    "[data-slot=side-panel-description]",
+    "color",
+    "color",
+  ],
+  "closeButton.size": [CLOSE, "px", "width"],
+  "closeButton.radius": [CLOSE, "px", "border-top-left-radius"],
+  "closeButton.iconSize": [`${CLOSE} > svg`, "px", "width"],
+  "closeButton.color": [CLOSE, "color", "color"],
+  "closeButton.background": [CLOSE, "color", "background-color"],
+  "body.paddingX": [BODY, "px", "padding-left"],
+  // 본문 위 안쪽 — 머리 바로 아래 본문(끝 흐림 없으면 4) · 끝 흐림 본문(20)
+  "body.paddingTop": [BODY_UNDER_HEADER, "px", "padding-top"],
+  // 본문 아래 안쪽 — 끝 흐림 없는 본문 바로 아래가 바닥일 때 4(바닥 위 12 와 합쳐 16)
+  "body.paddingBottomAboveFooter": [
+    `${BODY}:not([data-scroll-fog]):has(+ ${FOOTER})`,
+    "px",
+    "padding-bottom",
+  ],
+  // 스크롤 여유 — 끝 흐림 없으면 머리 · 바닥이 있든 없든 위 · 아래 4 · 끝 흐림이면 위 20 · 아래 80(groo-design#281).
+  // 값이 "위 4px · 아래 4px" 문장이라 쪽마다 수를 푼다
+  "body.scrollPadding": [
+    [BODY, "px", "scroll-padding-top", { lookup: scrollPaddingSide("위") }],
+    [
+      BODY,
+      "px",
+      "scroll-padding-bottom",
+      { lookup: scrollPaddingSide("아래") },
+    ],
+  ],
+  "body.paddingBottom": [
+    `${BODY}:is(:last-child, [data-scroll-fog])`,
+    "px",
+    "padding-bottom",
+  ],
+  "body.overflowY": [BODY, "exact", "overflow-y"],
+  // 바닥 위는 바로 위가 본문일 때만 스펙 규칙이 정한다(끝 흐림 없으면 12 · 끝 흐림이면 16 — groo-design#279). 사이 칸이 끼거나
+  // 본문이 없는 바닥은 스펙이 조합으로 나누지 않아 재지 않는다
+  "footer.paddingTop": [`${BODY} + ${FOOTER}`, "px", "padding-top"],
+  "footer.paddingX": [FOOTER, "px", "padding-left"],
+  "footer.paddingBottom": [FOOTER, "px", "padding-bottom"],
+  "footer.gap": [FOOTER, "px", "column-gap"],
+  "footer.justifyContent": [FOOTER, "exact", "justify-content"],
+  "focusRing.width": [CLOSE, "px", "outline-width"],
+  "focusRing.offset": [CLOSE, "px", "outline-offset"],
+  "focusRing.color": [CLOSE, "color", "outline-color"],
 };
