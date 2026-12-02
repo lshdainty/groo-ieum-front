@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
 import { useLeaveConfirm } from "@/shared/ds/alert-dialog";
-import { useBackClose, useInertWhileClosing, useRefocusAfterBusy } from "@/shared/ds/overlay";
+import { useBackClose, useInertWhileClosing, useRefocusAfterBusy, useRevealKeyboardFocus } from "@/shared/ds/overlay";
 import { CLOSING_INERT } from "@/shared/ds/overlay/closing-surface";
 import { OVERLAY_DIM_BOUNDS } from "@/shared/ds/overlay/dim-bounds";
 import { useInputButtonSurface } from "@/shared/ds/input-button";
@@ -22,6 +22,8 @@ import { useScrollFog } from "@/shared/ds/scroll-fog";
  *   SidePanelBody      본문 — 이 안에서만 스크롤, 위로 스크롤되면 머리 아래 1px 선. scrollFog 면 끝 흐림(Scroll Fog overlayBody —
  *                      늘 켜진 위 20 · 아래 80 + 본문 안 여백 위 20 · 아래 80) — 넘칠 수 있는 본문(주 메뉴 · 목록 · 긴 폼)에만
  *   SidePanelFooter    바닥 — 오른쪽 정렬, 사이 8. Button small 36 을 크기를 주지 않은 바로 아래 자식에 넣는다
+ *                      버튼으로 그릴 수 없는 바닥(대화 입력 줄)은 폭 전체 자식 하나(w-full 요소)로 둔다 — 오른쪽 정렬과 상관없이 폭을 다 쓰고,
+ *                      요소(div)에는 크기를 주지 않는다(side-panel.md "바닥을 직접 짜는 자리")
  *
  * 1280 미만에서 오른쪽 패널을 Bottom Sheet 로 바꾸는 부품은 오른쪽 패널을 쓸 자리가 생길 때 Responsive Dialog 처럼 더한다.
  *
@@ -44,11 +46,14 @@ import { useScrollFog } from "@/shared/ds/scroll-fog";
  *   뜬다. 딤은 시트 · 대화상자와 같은 범위(OVERLAY_DIM_BOUNDS — 화면 위아래로 넘침)이고, 닫히는 딤 · 패널은 누름을 흘린다(CLOSING_INERT ·
  *   useInertWhileClosing) [sso-front 판에서 손으로 더한 자리, SOURCE.md 14]. 폭은 왼쪽 80% · 오른쪽 480 · 720 · 960(화면의 80% 를 넘지 않는다 — 딤이 늘 20% 남는다). 붙은 쪽 안전 영역(가로 노치)은 폭에
  *   더하고(SEED 문서), 패널 내용 맨 아래에 아래 안전 영역을 둔다(바닥이 없어도).
- *   머리 위 24(+ 위 안전 영역) · 좌우 24 · 아래 16 · 최소 70 · 사이 6, 제목 t8 22 / 30 · 700 · 설명 t5 fg-neutral-muted. 닫기 버튼이 있으면
+ *   머리 위 24(+ 위 안전 영역) · 좌우 24 · 아래 16 · 최소 70 · 사이 6, 제목 t8 22 / 30 · 700 · 설명 t5 fg-neutral-muted. 머리 바로 아래가 끝 흐림
+ *   없는 본문이면 머리 아래 16 을 머리 12(최소 66) + 본문 위 안쪽 4 로 나눈다 — 첫 줄 초점 고리가 스크롤 칸에 잘리지 않게. 닫기 버튼이 있으면
  *   머리 오른쪽 52. 닫기 버튼은 52 투명 상자 · 아이콘 22 fg-neutral-subtle — 아이콘이 위 28 · 오른쪽 24. 누르면 bg-layer-floating-pressed +
  *   2px 거리 축소(52 → 0.962), 호버는 누름 색, 키보드 포커스에 2px 링(띄움 2). 이름 "닫기".
  *   본문 좌우 24(왼쪽 패널 — 주 메뉴는 16: Side Navigation 의 항목 좌우 8 이 들어와 아이콘이 제목과 같은 24 에 선다), 맨 끝이면 아래 24.
- *   넘쳐 스크롤할 수 있는 본문은 키보드로도 스크롤하도록 Tab 이 선다(안쪽 링). 바닥 위 16 · 좌우 24 · 아래 24.
+ *   넘쳐 스크롤할 수 있는 본문은 키보드로도 스크롤하도록 Tab 이 선다(안쪽 링). 바닥 위 16 · 좌우 24 · 아래 24. 바닥 바로 위가 끝 흐림 없는
+ *   본문이면 바닥 위 16 을 본문 아래 안쪽 4 + 바닥 12 로 나눈다 — 마지막 줄 초점 고리가 스크롤 칸에 잘리지 않게. 끝 흐림 없는 본문은 머리 ·
+ *   바닥이 있든 없든 스크롤 여유 위 · 아래 4.
  * [sso-front 판 — 레시피에서 손으로 고친 자리: `container`(띄울 자리, 기본 document.body) · `modal`(기본 켬)을 더했다. Desk 판 Dialog 와
  *  같은 까닭이다 — 카탈로그(/dev/ds)가 패널을 무대 안에 열어 ds:check 가 잰다. SOURCE.md 4]
  * 쌓임: 딤 z-modal 100 · 패널 z-modal-content 101(specs/z-index.md L2) — 그 안에서 연 Popover · Select 목록(L3) · Alert Dialog(L5)가 위에 뜬다.
@@ -276,9 +281,12 @@ const SIZE = {
 } as const;
 
 // 머리 — 위 24(+ 위 안전 영역) · 좌우 24 · 아래 16 · 최소 70 · 사이 6. 본문이 위로 스크롤되면 안쪽 아래 1px stroke-neutral-subtle(150ms) —
-// 본문이 흐림 마스크를 걸어도 선이 흐려지지 않게 머리에 그린다
+// 본문이 흐림 마스크를 걸어도 선이 흐려지지 않게 머리에 그린다.
+// 머리 바로 아래(닫기 버튼 건너)가 끝 흐림 없는 본문이면 아래 12 · 최소 66 — 본문 위 안쪽 4 와 합쳐 16 · 70(side-panel.yaml)
 const HEADER = [
   "flex min-h-[calc(70px+env(safe-area-inset-top))] shrink-0 flex-col gap-x1_5 px-x6 pb-x4 pt-[calc(var(--spacing-x6)+env(safe-area-inset-top))]",
+  "[&:has(+[data-slot=side-panel-body]:not([data-scroll-fog]))]:pb-x3 [&:has(+[data-slot=side-panel-body]:not([data-scroll-fog]))]:min-h-[calc(66px+env(safe-area-inset-top))]",
+  "[&:has(~[data-slot=side-panel-close]+[data-slot=side-panel-body]:not([data-scroll-fog]))]:pb-x3 [&:has(~[data-slot=side-panel-close]+[data-slot=side-panel-body]:not([data-scroll-fog]))]:min-h-[calc(66px+env(safe-area-inset-top))]",
   "[transition:box-shadow_var(--motion-duration-color-transition)_var(--motion-ease-easing)]",
   "[&:has(~[data-slot=side-panel-body][data-scrolled])]:shadow-[inset_0_-1px_0_0_var(--color-stroke-neutral-subtle)]",
 ].join(" ");
@@ -506,7 +514,15 @@ const BODY = [
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-stroke-focus-ring",
 ].join(" ");
 const BODY_SIDE: Record<Side, string> = { left: "px-x4", right: "px-x6" };
-const BODY_PLAIN = "last:pb-x6";
+// 머리 바로 아래(닫기 버튼 건너)면 위 안쪽 4 — 머리 아래 12 와 합쳐 16. 첫 줄 컨트롤(36 이상)의 초점 고리가 스크롤 칸 안에 든다.
+// 바닥 바로 위면 아래 안쪽 4 — 바닥 위 12 와 합쳐 16(side-panel.yaml body.paddingBottomAboveFooter · footer.paddingTop).
+// 스크롤 여유 위 · 아래 4 는 머리 바로 아래이든 아니든 · 바닥이 있든 없든 — 키보드로 옮긴 칸이 칸 위 · 아래 끝에서 4 띄우고 멈춰
+// 초점 고리가 잘리지 않는다
+const BODY_PLAIN = [
+  "last:pb-x6 [&:has(+[data-slot=side-panel-footer])]:pb-x1 scroll-pt-x1 scroll-pb-x1",
+  "[[data-slot=side-panel-header]+&]:pt-x1",
+  "[[data-slot=side-panel-close]+&]:pt-x1",
+].join(" ");
 // 끝 흐림(scrollFog) — 본문 안 여백 위 20 · 아래 80(바닥이 있어도), 스크롤 여유도 위 20 · 아래 80
 const BODY_FOG = "pt-[20px] pb-[80px] scroll-pt-[20px] scroll-pb-[80px]";
 
@@ -521,6 +537,8 @@ const SidePanelBody = React.forwardRef<HTMLDivElement, SidePanelBodyProps>(({ sc
   const own = React.useRef<HTMLDivElement>(null);
   useBodyScroll(own);
   useScrollFog(own, scrollFog ? "overlayBody" : null);
+  // 키보드로 옮긴 초점 칸(처음 ↔ 끝 넘김 포함)을 본문 안에 드러낸다 [담다 #685 — 손으로 더한 자리, SOURCE.md 15]
+  useRevealKeyboardFocus(own);
   return (
     <div
       ref={mergeRefs(ref, own)}
@@ -535,9 +553,11 @@ const SidePanelBody = React.forwardRef<HTMLDivElement, SidePanelBodyProps>(({ sc
 });
 SidePanelBody.displayName = "SidePanelBody";
 
-// 바닥 — 위 16 · 좌우 24 · 아래 24, 오른쪽 정렬 [취소] [저장], 사이 8. Button small 36
+// 바닥 — 위 16 · 좌우 24 · 아래 24, 오른쪽 정렬 [취소] [저장], 사이 8. Button small 36.
+// 바로 위가 끝 흐림 없는 본문이면 위 12 — 본문 아래 안쪽 4 와 합쳐 16(side-panel.yaml footer.paddingTop)
+const FOOTER = "flex shrink-0 items-center justify-end gap-x2 px-x6 pb-x6 pt-x4 [[data-slot=side-panel-body]:not([data-scroll-fog])+&]:pt-x3";
 const SidePanelFooter = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, children, ...props }, ref) => (
-  <div ref={ref} data-slot="side-panel-footer" className={cn("flex shrink-0 items-center justify-end gap-x2 px-x6 pb-x6 pt-x4", className)} {...props}>
+  <div ref={ref} data-slot="side-panel-footer" className={cn(FOOTER, className)} {...props}>
     {withButtonSize(children, "small")}
   </div>
 ));

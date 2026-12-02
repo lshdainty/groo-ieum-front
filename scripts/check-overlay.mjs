@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * 시트 · 딤 · 스낵바 · 히스토리 · 오류 경계 · 키보드가 뜬 채 닫기를 크로미움에서 확인한다 — groo-damda-front 에서 들인 겹침 수정
- * (#621 · #623 · #626 · #627 · #628 · #630 · #631)의 담다 시험(vitest · jsdom)을 이 레포에 맞게 옮긴 것이다.
+ * (#621 · #623 · #626 · #627 · #628 · #630 · #631)의 담다 시험(vitest · jsdom)을 이 레포에 맞게 옮긴 것이다. 스크롤 칸 가장자리
+ * (#680 · #685 ~ #688 — 무대 edge)도 같은 자리에서 본다. EDGE_LOG=1 이면 그 잰 값을 줄마다 찍는다.
  *
  * 이 레포에는 단위 테스트 러너가 없어 check-auth-callback 처럼 개발 서버와 Playwright 로 실제 화면을 돈다. 무대는
  * scripts/check-overlay/harness.tsx(개발 서버만 그린다 — 운영 빌드에 들어가지 않는다). 키보드는 크로미움에 없으므로
@@ -1343,6 +1344,250 @@ const cases = [
     },
   },
 ];
+
+// ── 스크롤 칸 가장자리(groo-design #276 · #279 · #280 · #281 — 담다 #680 · #685 · #686 · #687 · #688) ──
+// 무대 scene=edge — 넘치는 본문(버튼 줄 14, 첫 · 끝 줄 높이 40)을 시트 · 옆 패널 · 대화상자 · 팝오버에 머리 · 바닥을 바꿔 가며 연다.
+// 판정(전 → 후 실측은 PR 본문):
+//   ① 가만히 — 머리 글 끝 → 첫 줄 위(머리가 있으면 16 — 머리 12 + 본문 위 안쪽 4, 없으면 본문 위 24) · 끝 줄 아래 → 바닥 내용 위
+//      (시트 12 · 그 밖 16) 또는 본문 아래 끝(시트 16 · 그 밖 24). 보이는 거리는 나누기 전과 같다
+//   ② Tab 으로 첫 줄 → 끝 줄 → Shift+Tab 으로 다시 첫 줄 — 초점 고리(바깥 = outline 두께 + 띄움)가 스크롤 칸(본문의 보이는 칸) 안
+//   ③ 처음 ↔ 끝 넘김(Radix FocusScope loop — preventScroll 로 옮긴다) — 넘어간 칸이 본문 안에 드러난다(담다 #685)
+//   ④ 마우스로 반쯤 가린 줄을 눌러도 본문 scrollTop 그대로(키보드로 옮긴 초점만 드러낸다)
+const EDGE_SLOT = { sheet: "bottom-sheet", panel: "side-panel", dialog: "dialog", popover: "popover" };
+const EDGE_WIDTH = { sheet: 390, panel: 1440, dialog: 1440, popover: 1440 };
+const EDGE_GAP = {
+  // [머리 글 → 첫 줄, 끝 줄 → 바닥 내용, 끝 줄 → 본문 아래 끝(바닥 없음)]
+  sheet: [16, 12, 16],
+  panel: [16, 16, 24],
+  dialog: [16, 16, 24],
+  popover: [16, 16, 24],
+};
+
+async function edgeState(page, slot) {
+  return page.evaluate((slot) => {
+    const body = document.querySelector(`[data-slot=${slot}-body]`);
+    const content = body.parentElement;
+    const r = body.getBoundingClientRect();
+    const view = { top: r.top + body.clientTop, bottom: r.top + body.clientTop + body.clientHeight };
+    const ring = (el) => {
+      const b = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const out = cs.outlineStyle === "none" ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+      return { top: b.top - out, bottom: b.bottom + out, out };
+    };
+    const rows = [...body.querySelectorAll("[data-row]")];
+    const heads = [...content.querySelectorAll(`[data-slot=${slot}-title], [data-slot=${slot}-description]`)].filter(
+      (el) => !el.classList.contains("sr-only"),
+    );
+    const footBtn = content.querySelector("[data-check=foot]");
+    const active = document.activeElement;
+    return {
+      scrollTop: body.scrollTop,
+      maxScroll: body.scrollHeight - body.clientHeight,
+      view,
+      headBottom: heads.length ? Math.max(...heads.map((h) => h.getBoundingClientRect().bottom)) : null,
+      first: rows[0].getBoundingClientRect().top,
+      last: rows.at(-1).getBoundingClientRect().bottom,
+      bodyContentTop: r.top + parseFloat(getComputedStyle(body).paddingTop),
+      bodyBottom: r.bottom,
+      bodyPadTop: parseFloat(getComputedStyle(body).paddingTop),
+      bodyPadBottom: parseFloat(getComputedStyle(body).paddingBottom),
+      footTop: footBtn ? footBtn.getBoundingClientRect().top : null,
+      active: active?.dataset?.row ?? active?.dataset?.slot ?? active?.dataset?.check ?? active?.tagName,
+      activeInBody: body.contains(active) && active !== body,
+      activeRing: body.contains(active) && active !== body ? ring(active) : null,
+    };
+  }, slot);
+}
+
+const edgeLog = [];
+function edgeCase(surface, head, foot) {
+  const slot = EDGE_SLOT[surface];
+  const label = `${surface}${head ? " 머리" : " 머리 없음"}${foot ? " · 바닥" : " · 바닥 없음"}`;
+  return {
+    name: `스크롤 칸 가장자리 — ${label}: 첫 · 끝 줄 Tab 고리가 칸 안, 처음 ↔ 끝 넘김 드러남, 마우스 누름 그대로, 가만히 거리 그대로`,
+    async run() {
+      const p = [];
+      const log = { label };
+      const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width: EDGE_WIDTH[surface], height: LAYOUT } });
+      try {
+        const page = await ctx.newPage();
+        await page.goto(`${base}${HARNESS}?scene=edge&surface=${surface}&head=${head ? 1 : 0}&foot=${foot ? 1 : 0}`);
+        await page.locator(`[data-slot=${slot}-body] [data-row="0"]`).waitFor();
+        await page.waitForTimeout(450);
+        const [gHead, gFoot, gEnd] = EDGE_GAP[surface];
+        let s = await edgeState(page, slot);
+        if (!(s.maxScroll > 40)) p.push(`본문이 넘치지 않는다(maxScroll ${s.maxScroll})`);
+        // ① 가만히 — 위
+        const top = s.headBottom != null ? s.first - s.headBottom : s.first - s.view.top;
+        log.top = top;
+        log.padTop = s.bodyPadTop;
+        const wantTop = s.headBottom != null ? gHead : 24;
+        if (Math.abs(top - wantTop) > 0.6) p.push(`${s.headBottom != null ? "머리 글 → 첫 줄" : "본문 위 → 첫 줄"} ${top.toFixed(1)} (스펙 ${wantTop})`);
+        // ① 가만히 — 아래(끝까지 민 뒤)
+        await page.evaluate((slot) => {
+          const b = document.querySelector(`[data-slot=${slot}-body]`);
+          b.scrollTop = b.scrollHeight;
+        }, slot);
+        await page.waitForTimeout(50);
+        s = await edgeState(page, slot);
+        const bottom = foot ? s.footTop - s.last : s.bodyBottom - s.last;
+        log.bottom = bottom;
+        log.padBottom = s.bodyPadBottom;
+        const wantBottom = foot ? gFoot : gEnd;
+        if (Math.abs(bottom - wantBottom) > 0.6) p.push(`끝 줄 → ${foot ? "바닥 내용" : "본문 아래 끝"} ${bottom.toFixed(1)} (스펙 ${wantBottom})`);
+        await page.evaluate((slot) => {
+          document.querySelector(`[data-slot=${slot}-body]`).scrollTop = 0;
+        }, slot);
+        // ① 가만히 — 넘치지 않는 짧은 본문(줄 셋)에서도 같은 거리(끝까지 민 넘치는 본문은 줄의 누르는 영역 44 가 스크롤 넘침에 들어
+        // 나누기 전에는 2 더 떠 보였다 — 짧은 본문이 화면 그대로의 거리다)
+        {
+          const short = await ctx.newPage();
+          await short.goto(`${base}${HARNESS}?scene=edge&surface=${surface}&head=${head ? 1 : 0}&foot=${foot ? 1 : 0}&rows=3`);
+          await short.locator(`[data-slot=${slot}-body] [data-row="0"]`).waitFor();
+          await short.waitForTimeout(450);
+          const ss = await edgeState(short, slot);
+          const sTop = ss.headBottom != null ? ss.first - ss.headBottom : ss.first - ss.view.top;
+          // 옆 패널은 본문이 화면 높이를 채워 끝 줄 아래가 비어 있다 — 본문 내용 아래 끝(안쪽 여백 위)에서 잰다
+          const sBottom =
+            surface === "panel"
+              ? (foot ? ss.footTop - ss.bodyBottom : 0) + ss.bodyPadBottom
+              : foot
+                ? ss.footTop - ss.last
+                : ss.bodyBottom - ss.last;
+          log.shortTop = sTop;
+          log.shortBottom = sBottom;
+          if (ss.maxScroll > 0) p.push(`짧은 본문이 넘친다(maxScroll ${ss.maxScroll})`);
+          if (Math.abs(sTop - wantTop) > 0.6) p.push(`짧은 본문 위 거리 ${sTop.toFixed(1)} (스펙 ${wantTop})`);
+          if (Math.abs(sBottom - wantBottom) > 0.6) p.push(`짧은 본문 아래 거리 ${sBottom.toFixed(1)} (스펙 ${wantBottom})`);
+          await short.close();
+        }
+        // ② Tab 으로 첫 줄까지 → 끝 줄까지 → Shift+Tab 으로 첫 줄까지
+        // 지나는 줄마다 고리가 칸 밖으로 나간 만큼(가장 큰 값)도 모은다 — 중간 줄이 칸 위 · 아래 끝에 멈출 때 스크롤 여유 4 가 맡는다
+        const ringFit = (st) => ({ top: st.activeRing.top - st.view.top, bottom: st.activeRing.bottom - st.view.bottom });
+        const passCut = { down: 0, up: 0 };
+        const tabTo = async (key, want, max) => {
+          for (let i = 0; i < max; i += 1) {
+            await page.keyboard.press(key);
+            await page.waitForTimeout(40);
+            const st = await edgeState(page, slot);
+            if (st.activeRing) {
+              const f = ringFit(st);
+              const dir = key === "Tab" ? "down" : "up";
+              passCut[dir] = Math.max(passCut[dir], -f.top, f.bottom);
+            }
+            if (st.active === String(want)) return st;
+          }
+          return null;
+        };
+        const firstDown = await tabTo("Tab", 0, 8);
+        if (!firstDown) p.push("Tab 으로 첫 줄에 닿지 못했다");
+        else {
+          const f = ringFit(firstDown);
+          log.firstRing = -f.top;
+          if (firstDown.activeRing.out < 1) p.push("첫 줄 초점 고리가 보이지 않는다(focus-visible 아님)");
+          if (f.top < -0.5) p.push(`첫 줄 고리가 칸 위 끝을 ${(-f.top).toFixed(1)} 넘는다`);
+        }
+        const lastDown = await tabTo("Tab", 13, 16);
+        if (!lastDown) p.push("Tab 으로 끝 줄에 닿지 못했다");
+        else {
+          const f = ringFit(lastDown);
+          log.lastRing = f.bottom;
+          if (f.bottom > 0.5) p.push(`끝 줄 고리가 칸 아래 끝을 ${f.bottom.toFixed(1)} 넘는다`);
+        }
+        const firstUp = await tabTo("Shift+Tab", 0, 16);
+        if (!firstUp) p.push("Shift+Tab 으로 첫 줄에 닿지 못했다");
+        else {
+          const f = ringFit(firstUp);
+          log.firstUpRing = -f.top;
+          if (f.top < -0.5) p.push(`위로 올라온 첫 줄 고리가 칸 위 끝을 ${(-f.top).toFixed(1)} 넘는다`);
+        }
+        log.passDown = passCut.down;
+        log.passUp = passCut.up;
+        if (passCut.down > 0.5) p.push(`Tab 으로 내려가는 줄 고리가 칸 끝을 ${passCut.down.toFixed(1)} 넘는다`);
+        if (passCut.up > 0.5) p.push(`Shift+Tab 으로 올라가는 줄 고리가 칸 끝을 ${passCut.up.toFixed(1)} 넘는다`);
+        // ③ 처음 → 끝 넘김: 본문 맨 위에서 표면의 첫 칸에 초점을 두고 Shift+Tab — 표면의 끝 칸(바닥이 없으면 본문 끝 줄)으로 넘어간다
+        const edgeFocus = (which) =>
+          page.evaluate(
+            ({ slot, which }) => {
+              const body = document.querySelector(`[data-slot=${slot}-body]`);
+              const content = body.closest("[role=dialog]") ?? body.parentElement;
+              const all = [...content.querySelectorAll("button, [tabindex]:not([tabindex='-1'])")].filter(
+                (el) => !el.disabled && el.getClientRects().length > 0 && el.tabIndex >= 0,
+              );
+              if (which === "first") body.scrollTop = 0;
+              else body.scrollTop = body.scrollHeight;
+              const el = which === "first" ? all[0] : all.at(-1);
+              el.focus({ preventScroll: true });
+              return el.dataset.row ?? el.dataset.slot ?? el.dataset.check ?? el.tagName;
+            },
+            { slot, which },
+          );
+        const reveal = async (from, key) => {
+          const at = await edgeFocus(from);
+          await page.keyboard.press(key);
+          await page.waitForTimeout(120);
+          const st = await edgeState(page, slot);
+          const r = st.activeRing ? ringFit(st) : null;
+          return { at, to: st.active, cut: r ? Math.max(0, -r.top, r.bottom) : 0, inBody: st.activeInBody };
+        };
+        // 팝오버는 초점을 가두지 않아(모달이 아니다 — popover.md) 넘김이 없다. 처음에서 Shift+Tab 은 트리거로 나간다
+        if (surface !== "popover") {
+          const wrapBack = await reveal("first", "Shift+Tab");
+          log.wrapBack = wrapBack;
+          if (wrapBack.cut > 0.5) p.push(`처음 → 끝 넘김(${wrapBack.at} → ${wrapBack.to}) 칸이 ${wrapBack.cut.toFixed(1)} 가려진 채 초점`);
+          if (!foot && wrapBack.to !== "13") p.push(`처음 → 끝 넘김이 끝 줄로 가지 않았다(${wrapBack.to})`);
+          const wrapFwd = await reveal("last", "Tab");
+          log.wrapFwd = wrapFwd;
+          if (wrapFwd.cut > 0.5) p.push(`끝 → 처음 넘김(${wrapFwd.at} → ${wrapFwd.to}) 칸이 ${wrapFwd.cut.toFixed(1)} 가려진 채 초점`);
+        }
+        // ④ 마우스 — 아래 끝에 반쯤 걸친 줄을 눌러도 본문은 그대로
+        const target = await page.evaluate((slot) => {
+          // 맨 위에서 아래 끝을 넘는 첫 줄이 본문 아래 끝에 반쯤 걸치게 민다
+          const body = document.querySelector(`[data-slot=${slot}-body]`);
+          body.scrollTop = 0;
+          const viewTop = body.getBoundingClientRect().top + body.clientTop;
+          const row = [...body.querySelectorAll("[data-row]")].find((el) => el.getBoundingClientRect().bottom > viewTop + body.clientHeight);
+          if (!row) return null;
+          const rel = row.getBoundingClientRect().top - viewTop;
+          body.scrollTop = Math.max(0, rel + row.offsetHeight / 2 - body.clientHeight);
+          const bottom = viewTop + body.clientHeight;
+          const r = row.getBoundingClientRect();
+          if (!(r.top < bottom - 6 && r.bottom > bottom)) return null;
+          return { x: r.left + 10, y: (r.top + bottom) / 2, before: body.scrollTop };
+        }, slot);
+        if (!target) p.push("아래 끝에 걸친 줄이 없다 — 무대가 바뀌었다");
+        else {
+          await page.mouse.click(target.x, target.y);
+          await page.waitForTimeout(120);
+          const after = await page.evaluate((slot) => document.querySelector(`[data-slot=${slot}-body]`).scrollTop, slot);
+          log.mouse = after - target.before;
+          if (Math.abs(after - target.before) > 0.5) p.push(`마우스로 누른 줄에 본문이 ${after - target.before} 움직였다`);
+        }
+      } finally {
+        await ctx.close();
+      }
+      edgeLog.push(log);
+      if (process.env.EDGE_LOG) console.log(`  · ${JSON.stringify(log)}`);
+      return p;
+    },
+  };
+}
+for (const [surface, head, foot] of [
+  ["sheet", true, true],
+  ["sheet", true, false],
+  ["panel", true, true],
+  ["panel", true, false],
+  ["dialog", true, true],
+  ["dialog", true, false],
+  ["dialog", false, true],
+  ["dialog", false, false],
+  ["popover", true, true],
+  ["popover", true, false],
+  ["popover", false, true],
+  ["popover", false, false],
+])
+  cases.push(edgeCase(surface, head, foot));
 
 const only = process.argv[2];
 const picked = only ? cases.filter((c) => c.name.includes(only)) : cases;

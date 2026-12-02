@@ -45,9 +45,14 @@ export const SHEET_CONTENT = [
 // 높이 상한 비율 — 위 max-h-[90dvh] 와 같은 값. 키보드가 떠 있는 동안은 보이는 영역 높이에 이 비율을 건다(useKeyboardViewport)
 export const SHEET_MAX_HEIGHT_RATIO = 0.9;
 
-// 머리 — 위 24 · 아래 16 · 좌우 화면 여백 24 · 제목 ↔ 설명 8
-export const SHEET_HEADER =
-  "flex shrink-0 flex-col gap-x2 px-global-gutter pb-x4 pt-x6";
+// 머리 — 위 24 · 아래 16 · 좌우 화면 여백 24 · 제목 ↔ 설명 8. 머리 바로 아래(머리 동작 · 닫기 버튼 건너)가 끝 흐림 없는 본문이면
+// 아래 12 — 본문 위 안쪽 4 와 합쳐 16(bottom-sheet.yaml header.paddingBottom · body.paddingTop, groo-design#276)
+export const SHEET_HEADER = [
+  "flex shrink-0 flex-col gap-x2 px-global-gutter pb-x4 pt-x6",
+  "[&:has(+[data-slot=bottom-sheet-body]:not([data-scroll-fog]))]:pb-x3",
+  "[&:has(+[data-slot=bottom-sheet-header-action]+[data-slot=bottom-sheet-body]:not([data-scroll-fog]))]:pb-x3",
+  "[&:has(~[data-slot=bottom-sheet-close]+[data-slot=bottom-sheet-body]:not([data-scroll-fog]))]:pb-x3",
+].join(" ");
 // 제목 t8 22 / 30 · 700 — 닫기 버튼이 있으면 오른쪽 64(24 + 원 28 + 12)를 비운다
 export const SHEET_TITLE = "m-0 text-t8 font-bold text-fg-neutral";
 export const SHEET_TITLE_WITH_CLOSE = "pr-x10";
@@ -92,15 +97,27 @@ export const SHEET_HANDLE = [
 // 끝에 닿아도 뒤 화면이 따라 스크롤되지 않는다(overscroll-behavior: contain — Scroll Area, 2026-10-10)
 export const SHEET_BODY =
   "min-h-0 flex-1 overflow-y-auto overscroll-contain px-global-gutter";
-export const SHEET_BODY_PLAIN = "last:pb-x4";
+// 머리 바로 아래(머리 동작 · 닫기 버튼 건너)면 위 안쪽 4 — 머리 아래 12 와 합쳐 16. 첫 줄 컨트롤(36 이상)의 초점 고리가 스크롤 칸 안에 든다.
+// 바닥 바로 위면 아래 안쪽 4 — 바닥 위 8 과 합쳐 12(bottom-sheet.yaml body.paddingBottomAboveFooter · footer.paddingTop, groo-design#279).
+// 스크롤 여유 위 · 아래 4 는 머리 바로 아래이든 아니든(사이 칸이 끼어도) · 바닥이 있든 없든 — 키보드로 옮긴 칸이 칸 위 · 아래 끝에서
+// 4 띄우고 멈춰 초점 고리가 잘리지 않는다(body.scrollPadding, groo-design#281). 본문 안 여백과는 따로다 — 겉모습은 그대로
+export const SHEET_BODY_PLAIN = [
+  "last:pb-x4 [&:has(+[data-slot=bottom-sheet-footer])]:pb-x1 scroll-pt-x1 scroll-pb-x1",
+  "[[data-slot=bottom-sheet-header]+&]:pt-x1",
+  "[[data-slot=bottom-sheet-header-action]+&]:pt-x1",
+  "[[data-slot=bottom-sheet-close]+&]:pt-x1",
+].join(" ");
 // 끝 흐림(scrollFog) — 본문 안 여백 위 20 · 아래 80(바닥이 있어도), 스크롤 여유도 위 20 · 아래 80
 export const SHEET_BODY_FOG =
   "pt-[20px] pb-[80px] scroll-pt-[20px] scroll-pb-[80px]";
 
 // 바닥 — 위 12 · 아래 16(그 아래 안전 영역은 시트가 둔다), 버튼 하나면 폭 전체 · 둘이면 반씩(사이 8). Button large 48
 // 짝 버튼은 ResponsivePair(03A-013 A): 한 라벨이 반 폭을 넘으면(min-content = 한 줄 라벨) 세로로 쌓고 뒤 버튼(주)이 위로 간다 — wrap-reverse
-// 짝 버튼 판정은 ResponsivePair(button 폴더)가 맡는다 — 여기는 바닥 자리 여백만(I-01 결정 6A)
-export const SHEET_FOOTER = "shrink-0 px-global-gutter pb-x4 pt-x3";
+// 짝 버튼 판정은 ResponsivePair(button 폴더)가 맡는다 — 여기는 바닥 자리 여백만(I-01 결정 6A).
+// 바로 위가 끝 흐림 없는 본문이면 위 8 — 본문 아래 안쪽 4 와 합쳐 12(bottom-sheet.yaml footer.paddingTop, groo-design#279).
+// 끝 흐림 본문 위면 12 그대로(본문 아래 80 이 이미 초점 고리 자리)
+export const SHEET_FOOTER =
+  "shrink-0 px-global-gutter pb-x4 pt-x3 [[data-slot=bottom-sheet-body]:not([data-scroll-fog])+&]:pt-x2";
 
 // 시트 위의 시트(폼 시트 위 고르기 시트 — bottom-sheet.md "폼 시트 위에는 고르기 시트와 확인창만") — 같은 층(100 · 101)이면 딤이 아래 시트 뒤에 가려
 // 두 시트가 한 면처럼 붙어 보인다. 딤을 아래 시트(101) 바로 위로, 위 시트를 그 딤 위로 올린다(Popover 200 · Alert Dialog 300 보다 아래).
