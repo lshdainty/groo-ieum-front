@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -43,6 +43,7 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
   const { t: tc } = useTranslation('common');
   const changePasswordMutation = useChangePasswordMutation();
   const snackbar = useSnackbar();
+  const formId = useId();
   // 저장 실패는 대화상자가 열린 채 맨 위 Callout — 서버 글 · axios 영어 글은 쓰지 않는다(write-error)
   const [saveError, setSaveError] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
@@ -97,8 +98,10 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
   return (
     <ResponsiveDialog open={open} form dirty={form.formState.isDirty} busy={changePasswordMutation.isPending} onOpenChange={onOpenChange}>
       <ResponsiveDialogContent title={t('passwordChange')} description={t('passwordChangeDescription')}>
-        <form onSubmit={form.handleSubmit(onSubmit)} noValidate className='flex min-h-0 flex-1 flex-col'>
-          <ResponsiveDialogBody>
+        {/* 폼은 본문 안에 두고 [저장] 은 form 속성으로 잇는다 — 머리 · 본문 · 바닥이 표면의 바로 아래 형제여야 머리 아래 · 바닥 위
+            나누기(본문 위 · 아래 안쪽 4, groo-design#276 · #279)가 걸린다. 본문 · 바닥을 form 으로 감싸면 머리 아래가 나뉘지 않는다 */}
+        <ResponsiveDialogBody>
+          <form id={formId} onSubmit={form.handleSubmit(onSubmit)} noValidate>
             {saveError && (
               <Callout tone='critical' role='alert' className='mb-x4' data-save-failure>
                 {saveError}
@@ -139,14 +142,14 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
                 )}
               />
             </div>
-          </ResponsiveDialogBody>
-          <ResponsiveDialogFooter>
-            <ResponsiveDialogCancel>{tc('cancel')}</ResponsiveDialogCancel>
-            <Button type='submit' loading={changePasswordMutation.isPending}>
-              {changePasswordMutation.isPending ? tc('processing') : tc('save')}
-            </Button>
-          </ResponsiveDialogFooter>
-        </form>
+          </form>
+        </ResponsiveDialogBody>
+        <ResponsiveDialogFooter>
+          <ResponsiveDialogCancel>{tc('cancel')}</ResponsiveDialogCancel>
+          <Button type='submit' form={formId} loading={changePasswordMutation.isPending}>
+            {changePasswordMutation.isPending ? tc('processing') : tc('save')}
+          </Button>
+        </ResponsiveDialogFooter>
       </ResponsiveDialogContent>
     </ResponsiveDialog>
   );

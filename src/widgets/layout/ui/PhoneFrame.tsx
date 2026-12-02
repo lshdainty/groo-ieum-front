@@ -85,8 +85,9 @@ export function PhoneFrame({ groups }: { groups: NavGroup[] }) {
               <NavGroups groups={groups} />
             </SideNavigationContent>
           </SidePanelBody>
+          {/* 버튼으로 그릴 수 없는 바닥(계정 줄)은 폭 전체 자식 하나로 — side-panel.md "바닥을 직접 짜는 자리"(groo-design#277) */}
           <SidePanelFooter>
-            <div className='min-w-0 flex-1'>
+            <div className='w-full min-w-0'>
               <AccountRow
                 surface='sheet'
                 onOpenMenu={() => {
