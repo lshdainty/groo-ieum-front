@@ -1544,6 +1544,73 @@ const cases = [
       return p;
     },
   },
+  // "일치합니다" 는 상태 알림(WCAG 4.1.3) — 화면 밖 polite 자리에 불일치 → 일치로 바뀌는 순간에만 한 번 넣는다.
+  // 글자마다 · 일치한 채 다시 그릴 때 다시 넣지 않고, 어긋났다가 다시 맞으면 또 넣는다(보이는 설명 · describedby 는 위 판정이 본다)
+  {
+    name: "비밀번호 바꾸기 — \"일치합니다\" 는 화면 밖 polite 자리에 일치로 바뀌는 순간 한 번만 들어가고, 어긋났다 다시 맞으면 또 들어간다",
+    async run() {
+      const { ctx, page, errors } = await open("password-change", { width: 1440 });
+      const HINT = "비밀번호가 일치합니다.";
+      const current = page.getByLabel("현재 비밀번호", { exact: true });
+      const next = page.getByLabel("새 비밀번호", { exact: true });
+      const confirm = page.getByLabel("새 비밀번호 확인", { exact: true });
+      await confirm.waitFor();
+      const p = [...errors];
+      // 확인 칸 Field 안의 polite · 화면 밖 자리(오류용 Field 자리 말고 상태용) — 그 글이 바뀐 기록을 모은다
+      const setup = await confirm.evaluate((el) => {
+        const field = el.closest("[data-slot=field]");
+        const regions = [...field.querySelectorAll("[aria-live=polite]")].filter((n) => !n.closest("[data-slot=field-footer]"));
+        window.__status = { writes: [] };
+        const watch = (n) => {
+          let last = n.textContent;
+          new MutationObserver(() => {
+            if (n.textContent === last) return;
+            last = n.textContent;
+            window.__status.writes.push(last);
+          }).observe(n, { childList: true, subtree: true, characterData: true });
+        };
+        regions.forEach(watch);
+        return { regions: regions.length };
+      });
+      // 오류용 자리(Field 가 둔 것)와 상태용 자리 둘 — 상태용은 sr-only
+      if (setup.regions < 2) p.push(`확인 칸 Field 안 polite 자리가 ${setup.regions} 개 — 오류용 말고 상태용 sr-only 자리가 없다`);
+      const writes = () => page.evaluate(() => window.__status.writes.filter((t) => t.trim() !== ""));
+      const all = () => page.evaluate(() => window.__status.writes.slice());
+
+      await current.fill("current-pw1!");
+      await next.fill("next-pw-12!");
+      await confirm.click();
+      await confirm.pressSequentially("next-pw-1", { delay: 10 });
+      if ((await writes()).length) p.push(`일치하기 전 글자마다 알림 자리에 글이 들어갔다(${JSON.stringify(await writes())})`);
+      await confirm.pressSequentially("2!", { delay: 10 });
+      let w = await writes();
+      if (w.length !== 1 || w[0].trim() !== HINT) p.push(`일치한 순간 알림 자리에 "${HINT}" 가 한 번 들어가야 — ${JSON.stringify(w)}`);
+
+      // 일치한 채 다시 그려도(다른 칸 입력 · 칸 떠나기 · 같은 값 다시 넣기) 알림 자리는 그대로
+      const before = (await all()).length;
+      await current.pressSequentially("x", { delay: 10 });
+      await confirm.press("Tab");
+      await confirm.fill("next-pw-12!");
+      await page.waitForTimeout(100);
+      if ((await all()).length !== before) p.push(`일치한 채 다시 그렸는데 알림 자리가 바뀌었다(${JSON.stringify((await all()).slice(before))})`);
+
+      // 더 쳐서 어긋나면 비우고(읽을 글 없음), 지워서 다시 맞으면 또 한 번 넣는다
+      await confirm.click();
+      await confirm.press("End");
+      await confirm.pressSequentially("z", { delay: 10 });
+      const cleared = await confirm.evaluate((el) => {
+        const field = el.closest("[data-slot=field]");
+        return [...field.querySelectorAll("[aria-live=polite]")].filter((n) => !n.closest("[data-slot=field-footer]")).map((n) => n.textContent.trim());
+      });
+      if (cleared.some((t) => t === HINT)) p.push("더 쳐서 어긋났는데 알림 자리에 \"일치합니다\" 가 남았다 — 비워야 다음 일치 때 다시 읽힌다");
+      if ((await writes()).length > 1) p.push(`어긋날 때 알림 자리에 새 글이 들어갔다(${JSON.stringify(await writes())})`);
+      await confirm.press("Backspace");
+      w = await writes();
+      if (w.length !== 2 || w[1].trim() !== HINT) p.push(`다시 일치하면 "${HINT}" 가 또 한 번 들어가야 — ${JSON.stringify(w)}`);
+      await ctx.close();
+      return p;
+    },
+  },
   {
     name: '화면의 표면 바닥(옆 패널 · 대화상자 · 팝오버 · 시트 · 경고)에 크기를 주지 않은 Button 을 span · div 로 묶지 않는다 — 바닥이 크기를 못 준다',
     async run() {

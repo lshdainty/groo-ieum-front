@@ -146,33 +146,43 @@ const PasswordChangeDialog = ({ open, onOpenChange }: PasswordChangeDialogProps)
               <Controller
                 control={form.control}
                 name='confirm_password'
-                render={({ field, fieldState }) => (
+                render={({ field, fieldState }) => {
+                  const matched = !!field.value && field.value === newPassword;
                   // 미입력 · 불일치 모두 이 칸의 Field 오류 — 칸에 aria-invalid · aria-describedby(오류 글)가 걸리고 테두리가 빨개진다.
                   // 비밀번호 확인은 칸을 떠날 때 알린다(인라인 검증 — field.md "제출과 검증"). 비어 있으면 아직 안 쓴 것이라 제출 때 말한다.
                   // 맞음은 설명 자리에 글로(field.md "맞음을 알릴 때" — 테두리 · 글자를 초록으로 바꾸지 않는다). 값이 있고 일치하면 바로 쓴다 —
                   // 글자마다 띄우지 않는 것은 오류이고, 앞부분만 친 값은 일치하지 않으므로 다 친 순간에만 나타난다. 오류가 있으면 오류가 이 자리를 대신한다(Field)
-                  <Field
-                    label={t('confirmPassword')}
-                    required
-                    description={field.value && field.value === newPassword ? t('password.confirmMatchHint') : undefined}
-                    invalid={!!fieldState.error}
-                    errorMessage={fieldState.error?.message}
-                  >
-                    <Input
-                      {...field}
-                      type='password'
-                      placeholder={t('confirmPasswordPlaceholder')}
-                      onChange={(e) => {
-                        field.onChange(e);
-                        recheckConfirm();
-                      }}
-                      onBlur={() => {
-                        field.onBlur();
-                        if (form.getValues('confirm_password')) void form.trigger('confirm_password');
-                      }}
-                    />
-                  </Field>
-                )}
+                  return (
+                    <Field
+                      label={t('confirmPassword')}
+                      required
+                      description={matched ? t('password.confirmMatchHint') : undefined}
+                      invalid={!!fieldState.error}
+                      errorMessage={fieldState.error?.message}
+                    >
+                      <Input
+                        {...field}
+                        type='password'
+                        placeholder={t('confirmPasswordPlaceholder')}
+                        onChange={(e) => {
+                          field.onChange(e);
+                          recheckConfirm();
+                        }}
+                        onBlur={() => {
+                          field.onBlur();
+                          if (form.getValues('confirm_password')) void form.trigger('confirm_password');
+                        }}
+                      />
+                      {/* "일치합니다" 는 상태 알림(WCAG 4.1.3) — Field 가 둔 화면 밖 polite 자리는 오류 글만 싣고 상태 글을 넣을 통로가 없어,
+                          같은 꼴(sr-only · aria-live polite)을 여기 둔다(ds 는 이 레포에서 고치지 않는다). 글은 일치하지 않음 → 일치로 바뀌는
+                          순간에만 들어간다 — 일치한 채 다시 그려져도 같은 글이라 DOM 이 바뀌지 않아 다시 읽지 않고, 어긋나면 비워 두었다가
+                          다시 일치하면 새로 넣어 또 읽힌다. 오류가 설명 자리를 대신하는 동안엔 싣지 않는다 */}
+                      <span className='sr-only' aria-live='polite' data-match-status>
+                        {matched && !fieldState.error ? t('password.confirmMatchHint') : ''}
+                      </span>
+                    </Field>
+                  );
+                }}
               />
             </div>
           </form>
