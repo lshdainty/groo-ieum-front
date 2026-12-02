@@ -1343,6 +1343,68 @@ const cases = [
       return p;
     },
   },
+
+  // ── 옆 패널 · 대화상자 · 시트 바닥 버튼은 바닥의 바로 아래 자식(groo-design side-panel.md "바닥" — Button small 36 을 오른쪽으로 모은다) ──
+  // 바닥은 withButtonSize 로 크기를 주지 않은 바로 아래 자식에만 size 를 준다. 버튼을 span · div 로 묶으면 크기를 못 받아 기본 40 으로 남는다
+  // (홈 편집 옆 패널의 [취소] · [저장] 이 그랬다). 왼쪽에 둘 보조 버튼은 래퍼 대신 그 버튼에 mr-auto.
+  {
+    name: '홈 편집 옆 패널 바닥 — [처음 모양으로] · [취소] · [저장] 이 래퍼 없이 바닥의 바로 아래 자식이고 높이 36, [처음 모양으로] 만 왼쪽',
+    async run() {
+      const { ctx, page, errors } = await open("home-edit", { width: 1440 });
+      await page.locator("[data-slot=side-panel-footer] [data-edit-reset]").waitFor();
+      const m = await page.evaluate(() => {
+        const foot = document.querySelector("[data-slot=side-panel-footer]");
+        const fr = foot.getBoundingClientRect();
+        const cs = getComputedStyle(foot);
+        return {
+          foot: { l: fr.left + parseFloat(cs.paddingLeft), r: fr.right - parseFloat(cs.paddingRight) },
+          kids: [...foot.children].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { tag: el.tagName, text: el.textContent.trim(), reset: el.hasAttribute("data-edit-reset"), h: r.height, l: r.left, r: r.right };
+          }),
+        };
+      });
+      await ctx.close();
+      const p = [...errors];
+      const near = (a, b) => Math.abs(a - b) <= 0.5;
+      const k = m.kids;
+      if (k.length !== 3) p.push(`바닥 바로 아래 자식이 ${k.length} 개(${k.map((x) => x.tag).join(" · ")}) — 버튼 셋이어야`);
+      for (const x of k) {
+        if (x.tag !== "BUTTON") p.push(`바닥 바로 아래 자식 ${x.tag}(${x.text}) — 버튼을 래퍼로 묶었다`);
+        else if (!near(x.h, 36)) p.push(`[${x.text}] 높이 ${x.h.toFixed(1)} — 36 이어야`);
+      }
+      if (k.length === 3) {
+        const [reset, cancel, save] = k;
+        if (!reset.reset) p.push("첫 자식이 [처음 모양으로] 가 아니다");
+        if (!near(reset.l, m.foot.l)) p.push(`[처음 모양으로] 가 바닥 왼쪽에 있지 않다(${reset.l.toFixed(1)} · ${m.foot.l.toFixed(1)})`);
+        if (!near(save.r, m.foot.r)) p.push(`[저장] 이 바닥 오른쪽 끝에 있지 않다(${save.r.toFixed(1)} · ${m.foot.r.toFixed(1)})`);
+        if (!near(cancel.r + 8, save.l)) p.push(`[취소] · [저장] 사이가 8 이 아니다(${(save.l - cancel.r).toFixed(1)})`);
+      }
+      return p;
+    },
+  },
+  {
+    name: '화면의 표면 바닥(옆 패널 · 대화상자 · 팝오버 · 시트 · 경고)에 크기를 주지 않은 Button 을 span · div 로 묶지 않는다 — 바닥이 크기를 못 준다',
+    async run() {
+      const p = [];
+      let seen = 0;
+      for (const file of codeFiles(resolve(ROOT, "src"))) {
+        if (/[\\/]shared[\\/]ds[\\/]|\.demo\./.test(file)) continue;
+        const src = readFileSync(file, "utf8");
+        for (const f of src.matchAll(/<(SidePanelFooter|DialogFooter|ResponsiveDialogFooter|PopoverFooter|BottomSheetFooter|AlertDialogFooter)(?=[\s>])[\s\S]*?<\/\1>/g)) {
+          for (const b of f[0].matchAll(/<Button\b[\s\S]*?>/g)) {
+            seen += 1;
+            if (/\ssize=/.test(b[0])) continue;
+            const before = f[0].slice(0, b.index);
+            const opened = (before.match(/<(span|div)\b(?![^>]*\/>)/g) ?? []).length - (before.match(/<\/(span|div)>/g) ?? []).length;
+            if (opened > 0) p.push(`${file.slice(ROOT.length + 1)}:${src.slice(0, f.index + b.index).split("\n").length} 바닥 버튼이 span · div 안 — 바닥의 바로 아래 자식으로`);
+          }
+        }
+      }
+      if (seen < 20) p.push(`표면 바닥 Button 을 ${seen} 개만 찾았다 — 찾는 식이 깨졌다`);
+      return p;
+    },
+  },
 ];
 
 // ── 스크롤 칸 가장자리(groo-design #276 · #279 · #280 · #281 — 담다 #680 · #685 · #686 · #687 · #688) ──

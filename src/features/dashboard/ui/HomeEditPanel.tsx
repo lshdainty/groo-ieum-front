@@ -128,7 +128,7 @@ const HomeEditSurface = ({ wide, open, onOpenChange, userId, visible, stored, av
   )
   const reset = () => setDraft(defaultVisible(availableIds))
   const resetButton = (
-    <Button variant={wide ? 'ghost' : 'neutralWeak'} ghostColor={wide ? 'neutralMuted' : undefined} onClick={reset} data-edit-reset>
+    <Button variant={wide ? 'ghost' : 'neutralWeak'} ghostColor={wide ? 'neutralMuted' : undefined} className={wide ? 'mr-auto' : undefined} onClick={reset} data-edit-reset>
       {t('editPanel.reset')}
     </Button>
   )
@@ -140,18 +140,17 @@ const HomeEditSurface = ({ wide, open, onOpenChange, userId, visible, stored, av
       <SidePanel open={open} onOpenChange={onOpenChange} form dirty={dirty} busy={saving}>
         <SidePanelContent size='small' title={t('edit')} description={t('editPanel.description')} data-home-edit>
           <SidePanelBody scrollFog>{content}</SidePanelBody>
-          <SidePanelFooter className='justify-between'>
+          {/* 바닥 버튼은 바닥의 바로 아래 자식으로 둬 Button small 36 을 받는다(래퍼로 묶지 않는다) — [처음 모양으로] 만 mr-auto 로 왼쪽, [취소] · [저장] 은 바닥 기본 오른쪽 모음 */}
+          <SidePanelFooter>
             {resetButton}
-            <span className='flex items-center gap-x2'>
-              <DialogPrimitive.Close asChild>
-                <Button variant='neutralWeak'>
-                  {tc('cancel')}
-                </Button>
-              </DialogPrimitive.Close>
-              <Button loading={saving} onClick={() => void save()}>
-                {tc('save')}
+            <DialogPrimitive.Close asChild>
+              <Button variant='neutralWeak'>
+                {tc('cancel')}
               </Button>
-            </span>
+            </DialogPrimitive.Close>
+            <Button loading={saving} onClick={() => void save()}>
+              {tc('save')}
+            </Button>
           </SidePanelFooter>
         </SidePanelContent>
       </SidePanel>
