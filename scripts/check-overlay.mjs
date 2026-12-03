@@ -2,7 +2,7 @@
 /**
  * 시트 · 딤 · 스낵바 · 히스토리 · 오류 경계 · 키보드가 뜬 채 닫기를 크로미움에서 확인한다 — groo-damda-front 에서 들인 겹침 수정
  * (#621 · #623 · #626 · #627 · #628 · #630 · #631)의 담다 시험(vitest · jsdom)을 이 레포에 맞게 옮긴 것이다. 스크롤 칸 가장자리
- * (#680 · #685 ~ #688 — 무대 edge) · 키보드 초점 드러내기의 Field 한 벌 기준(무대 field)도 같은 자리에서 본다. EDGE_LOG=1 이면 그 잰
+ * (#680 · #685 ~ #688 — 무대 edge) · 키보드 초점 드러내기의 Field 한 벌 기준(무대 field — 키보드가 닫힌 뒤 포함)도 같은 자리에서 본다. EDGE_LOG=1 이면 그 잰
  * 값을 줄마다 찍는다.
  *
  * 이 레포에는 단위 테스트 러너가 없어 check-auth-callback 처럼 개발 서버와 Playwright 로 실제 화면을 돈다. 무대는
@@ -2058,6 +2058,54 @@ function fieldCase(surface) {
   };
 }
 for (const surface of ["dialog", "sheet"]) cases.push(fieldCase(surface));
+
+// ── 키보드가 닫힌 뒤에도 Field 한 벌(groo-design #282 DESIGN.md 「화면 키보드」 "초점이 남은 채 키보드가 닫힌 뒤에도 다시 맞춘다") ──
+// 무대 scene=field 를 390 × 760 Bottom Sheet 로, 보이는 영역을 가짜로 끼워 연다. 첫 Field 라벨이 머리 밑에 숨은 자리에서 입력을 눌러
+// 들어가면(손가락 — 키보드 초점 드러내기는 안 건다) 키보드가 떠 Field 한 벌이 보이게 본문을 내린다. 초점이 남은 채 키보드만 내려가면
+// (안드로이드 뒤로) 넣은 스크롤을 되돌리는데, 되돌린 자리가 처음의 라벨 숨은 자리다 — 거기서 한 번 더 맞춰 라벨까지 보여야 한다.
+// 고치기 전에는 되돌린 자리에 멈춰 라벨이 다시 숨었다.
+cases.push({
+  name: "키보드가 닫힌 뒤 — 부서 수정 sheet 390×760: 라벨이 숨은 칸을 눌러 들어간 뒤 초점이 남은 채 키보드만 내려가도 라벨까지 보인다",
+  async run() {
+    const p = [];
+    const [width, height] = FIELD_VIEW.sheet;
+    const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width, height } });
+    await ctx.addInitScript(fakeVisualViewport, height);
+    try {
+      const page = await ctx.newPage();
+      await page.goto(`${base}${HARNESS}?scene=field`);
+      await page.locator("[data-slot=field]").first().waitFor();
+      await page.waitForTimeout(450);
+      // 첫 Field 입력은 보이고 라벨만 숨은 자리 — 입력 윗변을 칸 위 + 2 에
+      let s = await fieldState(page);
+      await page.evaluate((v) => {
+        document.querySelector("[data-slot=bottom-sheet-body]").scrollTop = v;
+      }, s.scrollTop + (s.fields[0].controlTop - (s.viewTop + 2)));
+      await page.waitForTimeout(60);
+      const hidden = await fieldState(page);
+      if (!(hidden.fields[0].top < hidden.viewTop)) p.push("무대: 첫 Field 라벨이 숨지 않았다");
+      const box = await page.locator("[data-slot=field] input").first().boundingBox();
+      await page.mouse.click(box.x + 20, box.y + box.height / 2);
+      await page.waitForTimeout(150);
+      await page.evaluate(() => window.__vv(400));
+      await page.waitForTimeout(150);
+      const up = await fieldState(page);
+      if (up.fields[0].top < up.viewTop - 0.5) p.push(`키보드가 뜬 뒤 라벨이 ${(up.viewTop - up.fields[0].top).toFixed(1)} 숨었다`);
+      await page.evaluate((h) => window.__vv(h), height);
+      await page.waitForTimeout(150);
+      s = await fieldState(page);
+      if (s.activeField !== 0) p.push(`키보드를 내린 뒤 초점이 첫 칸에 남지 않았다(${s.activeField})`);
+      else if (s.fields[0].top < s.viewTop - 0.5)
+        p.push(`키보드를 내린 뒤 라벨 윗변이 칸 위보다 ${(s.viewTop - s.fields[0].top).toFixed(1)} 위에 숨었다(scrollTop ${hidden.scrollTop} → ${up.scrollTop} → ${s.scrollTop})`);
+      if (process.env.EDGE_LOG)
+        console.log(`  · ${JSON.stringify({ hidden: hidden.scrollTop, up: up.scrollTop, down: s.scrollTop, labelTop: +(s.fields[0].top - s.viewTop).toFixed(1) })}`);
+      await page.close();
+    } finally {
+      await ctx.close();
+    }
+    return p;
+  },
+});
 
 const only = process.argv[2];
 const picked = only ? cases.filter((c) => c.name.includes(only)) : cases;
